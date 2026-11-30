@@ -351,6 +351,67 @@ func TestCredentialsFile(t *testing.T) {
 	}
 }
 
+// Claude Code refreshes only the copy of its credential it uses, so the
+// Keychain and .credentials.json can disagree; the live, later one wins.
+func TestCredentialsFileVersusKeychain(t *testing.T) {
+	cred := func(tok string, expiresS int64) string {
+		data, _ := json.Marshal(map[string]any{"claudeAiOauth": map[string]any{
+			"accessToken": tok, "expiresAt": expiresS * 1000, "subscriptionType": "max"}})
+		return string(data)
+	}
+	cases := []struct {
+		name, profile string
+		keychain      int64 // expiry of the Keychain token, s from testNow
+		files         map[string]int64
+		want, source  string // token sent, and its source's prefix
+	}{
+		{"stale keychain, live file", "default", -3600,
+			map[string]int64{".claude/.credentials.json": 3600}, "file-.claude", "credentials-file:"},
+		{"both live, keychain later", "default", 7200,
+			map[string]int64{".claude/.credentials.json": 3600}, "keychain", "keychain:"},
+		{"both live, file later", "default", 3600,
+			map[string]int64{".claude/.credentials.json": 7200}, "file-.claude", "credentials-file:"},
+		{"live keychain, expired file", "default", 60,
+			map[string]int64{".claude/.credentials.json": -60}, "keychain", "keychain:"},
+		{"work's own file", "work", -3600,
+			map[string]int64{".claude-work/.credentials.json": 3600, ".claude/.credentials.json": 7200},
+			"file-.claude-work", "credentials-file:"},
+		// The shared file belongs to the default profile: never mix accounts.
+		{"work ignores the shared file", "work", -3600,
+			map[string]int64{".claude/.credentials.json": 7200}, "keychain", "keychain:"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			service := "Claude Code-credentials"
+			if c.profile == "work" {
+				service = f.workService()
+			}
+			f.sec.items[service+"|someuser"] = oauthItem("keychain", (testNow+c.keychain)*1000, "max")
+			for rel, exp := range c.files {
+				f.write(rel, cred("file-"+filepath.Dir(rel), testNow+exp))
+			}
+			snap, err := f.read(c.profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.seen[0].Header.Get("Authorization"); got != "Bearer "+c.want {
+				t.Errorf("sent %q, want %s", got, c.want)
+			}
+			var row legacyRow
+			json.Unmarshal(snap.Native, &row)
+			if row.TokenSource == nil || !strings.HasPrefix(*row.TokenSource, c.source) {
+				t.Errorf("token source %v, want %s...", row.TokenSource, c.source)
+			}
+			for _, n := range snap.Notes {
+				if strings.Contains(n.Text, "has no entry for account") {
+					t.Errorf("account warning on the right item: %s", n.Text)
+				}
+			}
+		})
+	}
+}
+
 func TestSignedOut(t *testing.T) {
 	f := newFixture(t)
 	snap, err := f.read("work")

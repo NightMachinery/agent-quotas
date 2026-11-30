@@ -369,9 +369,18 @@ func (r *Reader) getToken(ctx context.Context, name, tokenEnv string, pp profile
 		}
 		infos, errs = r.keychainTokenInfos(ctx, service, legacy)
 	}
+	// Claude Code keeps its credential in the Keychain or in the profile's
+	// .credentials.json, and refreshes only the copy it is using, so the
+	// other copy can sit expired for days. Neither wins by kind: the live
+	// token with the latest expiry does, the Keychain first among equals.
+	// ~/.claude/.credentials.json is another profile's own file, so for a
+	// profile with its own config dir it stays a last resort.
+	if info, own := r.credentialsFileTokenInfo(pp); info != nil && (own || len(infos) == 0) {
+		infos = append(infos, info)
+	}
 	now := model.Unix(r.clock())
 	if info := bestTokenInfo(infos, now); info != nil {
-		if expected := "keychain:" + account; info.source != expected {
+		if expected := "keychain:" + account; strings.HasPrefix(info.source, "keychain") && info.source != expected {
 			origin := "$USER"
 			if account == r.passwdName() {
 				origin = "this uid's passwd name"
@@ -387,21 +396,6 @@ func (r *Reader) getToken(ctx context.Context, name, tokenEnv string, pp profile
 		return info, nil
 	}
 
-	for _, path := range pp.credentials {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		v, err := parseValue(data)
-		if err != nil || !v.isObject() {
-			continue
-		}
-		if info := tokenInfoFromOAuth(v, "credentials-file:"+path); info != nil {
-			return info, nil
-		}
-		break // Python stops at the first readable file
-	}
-
 	if len(errs) > 0 {
 		return nil, &tokenError{msg: "could not read the Keychain credential for " +
 			describeAccounts(accounts) + ": " + strings.Join(errs, "; ")}
@@ -411,6 +405,24 @@ func (r *Reader) getToken(ctx context.Context, name, tokenEnv string, pp profile
 		"no OAuth token found (tried %s, Keychain item %s %s, and %s); %s",
 		strings.Join(tried, ", "), pyStrRepr(service), describeAccounts(accounts),
 		strings.Join(pp.credentials, ", "), loginHint)}
+}
+
+// credentialsFileTokenInfo reads the first readable credentials file, as
+// claude_code_usage.py did, and says whether it is the profile's own (the
+// first path) rather than the shared fallback. nil when it holds no token.
+func (r *Reader) credentialsFileTokenInfo(pp profilePaths) (*tokenInfo, bool) {
+	for i, path := range pp.credentials {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		v, err := parseValue(data)
+		if err != nil || !v.isObject() {
+			continue
+		}
+		return tokenInfoFromOAuth(v, "credentials-file:"+path), i == 0
+	}
+	return nil, false
 }
 
 // keychainInfo is the `keychain` object of the legacy row.
