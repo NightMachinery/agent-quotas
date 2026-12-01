@@ -293,23 +293,21 @@ func tokenInfoFromOAuth(data *value, source string) *tokenInfo {
 type profilePaths struct {
 	configDir   string // expanded; "" for the default profile
 	configJSON  string
-	credentials []string
+	credentials string // the profile's own .credentials.json
 }
 
+// Claude Code reads its credentials file from the profile's config dir only
+// (CLAUDE_CONFIG_DIR, else ~/.claude), so a profile with its own dir never
+// looks at ~/.claude/.credentials.json: that is the default account's token.
 func (r *Reader) paths(configDir string) profilePaths {
 	p := profilePaths{configDir: r.expand(configDir)}
-	shared := filepath.Join(r.home, ".claude", ".credentials.json")
 	if p.configDir != "" {
 		p.configJSON = filepath.Join(p.configDir, ".claude.json")
-		own := filepath.Join(p.configDir, ".credentials.json")
-		p.credentials = append(p.credentials, own)
-		if own == shared {
-			return p
-		}
+		p.credentials = filepath.Join(p.configDir, ".credentials.json")
 	} else {
 		p.configJSON = filepath.Join(r.home, ".claude.json")
+		p.credentials = filepath.Join(r.home, ".claude", ".credentials.json")
 	}
-	p.credentials = append(p.credentials, shared)
 	return p
 }
 
@@ -324,7 +322,7 @@ func (r *Reader) expand(p string) string {
 }
 
 // getToken looks the profile's token up: the configured variable, the
-// per-profile variable, the token file, the Keychain, the credentials files.
+// per-profile variable, the token file, the Keychain, the credentials file.
 func (r *Reader) getToken(ctx context.Context, name, tokenEnv string, pp profilePaths) (*tokenInfo, error) {
 	var envNames []string
 	if tokenEnv != "" {
@@ -373,9 +371,7 @@ func (r *Reader) getToken(ctx context.Context, name, tokenEnv string, pp profile
 	// .credentials.json, and refreshes only the copy it is using, so the
 	// other copy can sit expired for days. Neither wins by kind: the live
 	// token with the latest expiry does, the Keychain first among equals.
-	// ~/.claude/.credentials.json is another profile's own file, so for a
-	// profile with its own config dir it stays a last resort.
-	if info, own := r.credentialsFileTokenInfo(pp); info != nil && (own || len(infos) == 0) {
+	if info := r.credentialsFileTokenInfo(pp); info != nil {
 		infos = append(infos, info)
 	}
 	now := model.Unix(r.clock())
@@ -404,25 +400,21 @@ func (r *Reader) getToken(ctx context.Context, name, tokenEnv string, pp profile
 	return nil, &tokenError{noCredential: true, msg: fmt.Sprintf(
 		"no OAuth token found (tried %s, Keychain item %s %s, and %s); %s",
 		strings.Join(tried, ", "), pyStrRepr(service), describeAccounts(accounts),
-		strings.Join(pp.credentials, ", "), loginHint)}
+		pp.credentials, loginHint)}
 }
 
-// credentialsFileTokenInfo reads the first readable credentials file, as
-// claude_code_usage.py did, and says whether it is the profile's own (the
-// first path) rather than the shared fallback. nil when it holds no token.
-func (r *Reader) credentialsFileTokenInfo(pp profilePaths) (*tokenInfo, bool) {
-	for i, path := range pp.credentials {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		v, err := parseValue(data)
-		if err != nil || !v.isObject() {
-			continue
-		}
-		return tokenInfoFromOAuth(v, "credentials-file:"+path), i == 0
+// credentialsFileTokenInfo reads the profile's credentials file; nil when
+// it is missing or holds no JSON object.
+func (r *Reader) credentialsFileTokenInfo(pp profilePaths) *tokenInfo {
+	data, err := os.ReadFile(pp.credentials)
+	if err != nil {
+		return nil
 	}
-	return nil, false
+	v, err := parseValue(data)
+	if err != nil || !v.isObject() {
+		return nil
+	}
+	return tokenInfoFromOAuth(v, "credentials-file:"+pp.credentials)
 }
 
 // keychainInfo is the `keychain` object of the legacy row.

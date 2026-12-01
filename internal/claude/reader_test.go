@@ -333,7 +333,7 @@ func (r runnerFunc) Run(ctx context.Context, c procx.Cmd) (procx.Result, error) 
 func TestCredentialsFile(t *testing.T) {
 	f := newFixture(t)
 	f.r.GOOS = "linux" // no Keychain
-	f.write(".claude/.credentials.json", `{"claudeAiOauth":{"accessToken":"filetok","expiresAt":1900000000000,"subscriptionType":"max"}}`)
+	f.write(".claude-work/.credentials.json", `{"claudeAiOauth":{"accessToken":"filetok","expiresAt":1900000000000,"subscriptionType":"max"}}`)
 	snap, err := f.read("work")
 	if err != nil {
 		t.Fatal(err)
@@ -348,6 +348,22 @@ func TestCredentialsFile(t *testing.T) {
 	}
 	if len(f.sec.calls) != 0 {
 		t.Error("Keychain consulted off darwin")
+	}
+}
+
+// ~/.claude/.credentials.json is the default account's token, which Claude
+// Code never reads for a profile with its own config dir; using it would
+// report the default account's quota as work's.
+func TestWorkNeverReadsDefaultCredentialsFile(t *testing.T) {
+	f := newFixture(t)
+	f.r.GOOS = "linux"
+	f.write(".claude/.credentials.json", `{"claudeAiOauth":{"accessToken":"defaulttok","expiresAt":1900000000000,"subscriptionType":"max"}}`)
+	snap, err := f.read("work")
+	if err != nil || snap.Verdict != model.SignedOut {
+		t.Fatalf("verdict %s err %v", snap.Verdict, err)
+	}
+	if len(f.seen) != 0 {
+		t.Errorf("sent a request with %s", f.seen[0].Header.Get("Authorization"))
 	}
 }
 
@@ -376,8 +392,7 @@ func TestCredentialsFileVersusKeychain(t *testing.T) {
 		{"work's own file", "work", -3600,
 			map[string]int64{".claude-work/.credentials.json": 3600, ".claude/.credentials.json": 7200},
 			"file-.claude-work", "credentials-file:"},
-		// The shared file belongs to the default profile: never mix accounts.
-		{"work ignores the shared file", "work", -3600,
+		{"work ignores the default's file", "work", -3600,
 			map[string]int64{".claude/.credentials.json": 7200}, "keychain", "keychain:"},
 	}
 	for _, c := range cases {
