@@ -426,7 +426,10 @@ The live check retains the following guarantees:
    `lastError` (digest of error, `lastUserMessageAt`, `attentionTimestamp`); or,
    for Claude and Codex agents that are `idle`/`closed`, the last turn in the
    provider transcript (Claude: last user/assistant entry is
-   `isApiErrorMessage` with `error: "rate_limit"` or quota text; Codex: last root
+   `isApiErrorMessage` with `error: "rate_limit"` or quota text, passing over a
+   background task's `<task-notification>` that no `api-request` entry
+   follows, which Claude Code files at the limit without starting a turn;
+   Codex: last root
    `task_complete` with a usage-limit error, rollout found through the UUIDv7
    day). Digests are byte-compatible with the Python ones, so an existing
    `claimed_failure` stays claimed. For Antigravity agents, see "Antigravity

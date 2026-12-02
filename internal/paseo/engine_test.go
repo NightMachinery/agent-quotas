@@ -1091,6 +1091,32 @@ func TestClaudeLaterUserTurnClearsIt(t *testing.T) {
 	}
 }
 
+// A subagent finishing while the agent is stopped at its limit files a
+// notice but sends no request: the agent is still stopped. A notice that
+// did start a turn (a request follows it) clears the stop like any turn.
+func TestClaudeTaskNoticeWithoutARequestKeepsIt(t *testing.T) {
+	f := newClaudeFixture(t)
+	notice := func() *Object {
+		return Obj("type", "user", "origin", Obj("kind", "task-notification"),
+			"message", Obj("role", "user", "content", "<task-notification> <task-id>a1</task-id> done"))
+	}
+	bare := Obj("type", "user", "message", Obj("content", "<task-notification>\n<task-id>a2</task-id>"))
+	f.write(userEntry("go"), Obj("type", "api-request"), limitEntry("limit-1"),
+		Obj("type", "queue-operation"), notice(), Obj("type", "queue-operation"), bare)
+	stopped := f.failure()
+	if stopped == "" {
+		t.Fatal("a notice without a request cleared the stop")
+	}
+	f.write(userEntry("go"), Obj("type", "api-request"), limitEntry("limit-1"))
+	if f.failure() != stopped {
+		t.Fatal("the notice changed the failure's identity")
+	}
+	f.write(limitEntry("limit-1"), notice(), Obj("type", "api-request"))
+	if f.failure() != "" {
+		t.Fatal("a notice that started a turn still counts as stopped")
+	}
+}
+
 func TestClaudeOrdinaryFinishedTurnIsNotAFailure(t *testing.T) {
 	f := newClaudeFixture(t)
 	f.write(Obj("type", "assistant", "message", Obj("content", []any{Obj("type", "text", "text", "Done.")})))

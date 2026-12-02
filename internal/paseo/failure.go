@@ -127,7 +127,10 @@ func decodeLine(raw []byte) (any, bool) {
 // claudeLimitFailure ports claude_limit_failure: a limit stop that Paseo
 // records as an ordinary finished turn. Claude Code ends it with a synthetic
 // assistant entry flagged isApiErrorMessage with error "rate_limit"; it counts
-// while it is still the last user/assistant entry of the transcript.
+// while it is still the last user/assistant entry of the transcript. A
+// background task's notice that no API request followed is passed over:
+// Claude Code files it while stopped at the limit without starting a turn,
+// so the agent is still stopped.
 func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, error) {
 	persistence, _ := record.Value("persistence").(*Object)
 	session, ok := parseUUID(persistence.Value("sessionId"))
@@ -142,6 +145,7 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 	if err != nil {
 		return "", err
 	}
+	requested := false // an API request was made after the entry read
 	for i := len(lines) - 1; i >= 0; i-- {
 		v, ok := decodeLine(lines[i])
 		if !ok {
@@ -152,8 +156,15 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 			continue
 		}
 		typ, _ := entry.String("type")
+		if typ == "api-request" {
+			requested = true
+			continue
+		}
 		if typ != "user" && typ != "assistant" {
 			continue // queue, mode and summary bookkeeping is not a turn
+		}
+		if typ == "user" && !requested && taskNotification(entry) {
+			continue
 		}
 		if apiErr, _ := entry.Value("isApiErrorMessage").(bool); typ != "assistant" || !apiErr {
 			return "", nil
@@ -194,6 +205,22 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 		return mustDigest([]any{"claude-limit", session, entry.Value("uuid"), text}), nil
 	}
 	return "", nil
+}
+
+// taskNotification reports whether a transcript entry is the notice of a
+// background task (a subagent or shell job) finishing.
+func taskNotification(entry *Object) bool {
+	if origin, ok := entry.Value("origin").(*Object); ok {
+		if kind, _ := origin.String("kind"); kind == "task-notification" {
+			return true
+		}
+	}
+	msg, _ := entry.Value("message").(*Object)
+	if msg == nil {
+		return false
+	}
+	text, _ := msg.String("content")
+	return strings.HasPrefix(strings.TrimSpace(text), "<task-notification>")
 }
 
 // codexRollout ports codex_rollout: the session log of a thread. Codex
