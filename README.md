@@ -31,25 +31,42 @@ deus agent-quotas status claude:work   # deusvult=y: force a fresh read of that 
 
 `agent-quotas spend` sums what OpenCode's calls cost per day, provider and
 model (from OpenCode's own database; `--json` for the dashboard's plots).
-With an OpenRouter management key (create one at
-openrouter.ai/settings/management-keys) in the Keychain, OpenRouter's part
-covers the whole account:
 
-```sh
-security add-generic-password -s agent-quotas.openrouter-management -a "$USER" -w
-```
+Two optional keys show more. The easy way is the agent-desk dashboard: its
+Spend page has a Connect button for each, which opens the page that creates
+the key, checks the key you paste with one read-only call, and stores it in
+the Keychain. By hand, `-w` last with no value makes `security` prompt for
+the secret, so it stays out of shell history and `ps`:
 
-(`-w` last, with no value, prompts for the key, so it stays out of shell
-history.) An Alibaba Token Plan shows its real monthly usage and reset when
-Alibaba's CLI is installed and signed in on the machine:
+- **OpenRouter management key** (create one at
+  openrouter.ai/settings/management-keys): OpenRouter's spend history covers
+  the whole account, not only OpenCode's calls.
 
-```sh
-npm install -g bailian-cli
-bl auth login --oauth --console-site international
-```
+  ```sh
+  security add-generic-password -U -s agent-quotas.openrouter-management -a "$USER" -w
+  ```
 
-Without it, a blocked plan is probed with a one-token request now and then
-until its quota is back; see [docs/design.md](docs/design.md), "OpenCode
+- **Alibaba Cloud AccessKey** of a RAM user allowed only to read Token Plan
+  seats: an Alibaba Token Plan shows its exact Credits (used, total, renewal).
+  In the international RAM console (ram.console.alibabacloud.com), create a
+  user with OpenAPI access only and save its AccessKey; create a policy (JSON)
+  allowing `modelstudio:GetSubscriptionSeatDetails` on `*` and grant it to the
+  user. Then:
+
+  ```sh
+  security add-generic-password -U -s agent-quotas.alibaba-access-key-id -a "$USER" -w
+  security add-generic-password -U -s agent-quotas.alibaba-access-key-secret -a "$USER" -w
+  ```
+
+  Without it, the plan's usage percentages come from Alibaba's CLI when it is
+  installed and signed in (`npm install -g bailian-cli`, then
+  `bl auth login --oauth --console-site international`), and without that, a
+  blocked plan is probed with a one-token request now and then until its quota
+  is back.
+
+Off macOS there is no Keychain: set `OPENROUTER_MANAGEMENT_KEY`, or
+`ALIBABA_CLOUD_ACCESS_KEY_ID` and `ALIBABA_CLOUD_ACCESS_KEY_SECRET`, in the
+daemon's environment. Details: [docs/design.md](docs/design.md), "OpenCode
 seats".
 
 `agent-quotas status --json` is the versioned document other programs should

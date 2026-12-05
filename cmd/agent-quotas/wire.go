@@ -29,6 +29,7 @@ func serve(ctx context.Context, cfg *config.Config, socket string) error {
 	d := daemon.New(cfg, readers, daemon.Options{Logger: logger})
 	srv := daemon.NewServer(d)
 	srv.Handle("GET /v1/spend", spendHandler(cfg, d))
+	credentialsHandlers(srv, credentialDefs(cfg), keychainStore(), refreshOpenCode(d))
 	engines, err := attachEngines(ctx, cfg, d, srv, logger)
 	if err != nil {
 		return err

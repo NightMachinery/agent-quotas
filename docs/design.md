@@ -57,6 +57,8 @@ internal/claude/         Claude usage reader (token lookup, fetch, windows, cred
 internal/codex/          Codex reader (codex app-server JSON-RPC, rate-limit verdicts)
 internal/agy/            Antigravity reader (statusline cache, slow `agy -p /usage`)
 internal/opencode/       OpenCode seats (OpenRouter key/credits API, OpenCode's turns, spend)
+internal/alibaba/        Model Studio OpenAPI: V3 (ACS3-HMAC-SHA256) signing, Token Plan seat Credits
+internal/creds/          Keychain secrets (written through security -i on stdin) and env lookups
 internal/daemon/         store, pollers, coalescing, transitions, socket server
 internal/client/         socket client used by every CLI subcommand
 internal/render/         human renderers: agent-status, claude-code-usage, codex-status, agy-status
@@ -181,7 +183,7 @@ Snapshot:
                                    // prepaid balance; OpenRouter only, else absent
   "notes": [{"severity": "info|warning|alarm", "text": "..."}],
   "fetched_at": 1789000000.0,      // when the data was produced upstream, or null
-  "source": "api",                 // api | api-cache | config-cache | app-server | statusline | slow | snapshot-file | opencode-turns
+  "source": "api",                 // api | api-cache | config-cache | app-server | statusline | slow | snapshot-file | opencode-turns | plan-usage | seat-api
   "stale": false,
   "stale_reason": null,
   "error": null,                   // why the latest attempt failed; data may still be present
@@ -290,25 +292,60 @@ base URL, `turns` otherwise):
   `blocked` until a probe (below) or a later turn succeeds. No turn at all
   is `unknown`: numbers are never invented.
 
-**Alibaba Token Plan usage.** The plan's quota is shown to a console login,
-never to its `sk-sp-` key, and Alibaba documents no OpenAPI for the Personal
-edition (the Team edition has `GetSubscriptionSeatDetails`, ModelStudio
-2026-02-10, which needs a RAM AccessKey; not used here). Alibaba's own CLI,
-`bl` (npm `bailian-cli`), has a documented command for it,
-`bl usage token-plan --output json`
-([docs](https://www.alibabacloud.com/help/en/model-studio/cli/usage-quota)),
-which prints, per quota window, `per<N><Hour|Day|Week|Month>Percentage`
-(the used share, 0 to 1) and `...ResetTime` (Unix ms), plus `hasQuotaData`.
-For a seat whose base URL is a `token-plan.*.aliyuncs.com` host, when
-`bl_binary` is on the daemon's PATH, each read runs it: its windows become
-the seat's (`Token Plan monthly`, with the reset), and they decide the
-verdict (blocked while one is used up, until its reset), outranking the turns
-and making probes unnecessary. If `bl` is missing, the seat is read from the
-turns as below; if it fails (not signed in), likewise, with a warning note.
-`bl` reads the plan of whoever signed it in on that machine
-(`bl auth login --oauth --console-site international`, which renews itself).
-The figures are percentages: `bl` gives no Credit counts, and Alibaba
-publishes no per-model Credit prices, so none are estimated.
+**Alibaba Token Plan usage.** The plan's quota is shown to a console login
+and to Model Studio's OpenAPI, never to its `sk-sp-` key. Three sources, in
+order; the first that answers sets the seat's windows and verdict, outranking
+the turns and making probes unnecessary:
+
+1. **The seat API (exact Credits).** With an AccessKey (`$ALIBABA_CLOUD_ACCESS_KEY_ID`
+   and `$ALIBABA_CLOUD_ACCESS_KEY_SECRET`, else the Keychain items
+   `alibaba_access_key_id_keychain` and `alibaba_access_key_secret_keychain`),
+   each read calls `GetSubscriptionSeatDetails`
+   ([docs](https://www.alibabacloud.com/help/en/model-studio/get-subscription-seat-details)):
+   ModelStudio `2026-02-10` (falling back to `2023-09-30` when the action is
+   not found, since Alibaba's error-code table names that version for seat
+   operations), `GET /tokenplan/subscription/seat-detail?PageNo&PageSize` on
+   `alibaba_endpoint` (default `https://modelstudio.ap-southeast-1.aliyuncs.com`),
+   signed with the V3 signature, ACS3-HMAC-SHA256
+   ([spec](https://www.alibabacloud.com/help/en/sdk/product-overview/v3-request-structure-and-signature);
+   `internal/alibaba` passes the spec's own test vector). Each seat's
+   `EquityList` entry of type `CREDITS` gives the cycle (`CycleStartTime`,
+   `CycleEndTime`, Unix ms), `CycleTotalValue` and `CycleSurplusValue`. The
+   seat shown is `alibaba_seat_id`, else the first `NORMAL` seat with Credits.
+   It becomes the window `plan-credits` (`Token Plan monthly`, used share
+   `(total - surplus) / total`, reset at the cycle's end), a note
+   "N of M Credits used; renews …", and `blocked` once the surplus is 0, until
+   the cycle ends. The RAM permission is
+   `modelstudio:GetSubscriptionSeatDetails` (also in the system policy
+   `AliyunTokenPlanReadOnlyAccess`, which allows much more). Alibaba documents
+   the operation under seat management; whether it lists a Personal-edition
+   plan is not stated, so an empty answer is reported on the card ("lists no
+   Token Plan seat with Credits") and the next source is used. A seat with no
+   AccessKey carries `native._display_connect` = `alibaba-accesskey`, which
+   `agent-status --json` passes on as the account's `connect`.
+2. **`bl` (percentages).** Alibaba's own CLI (npm `bailian-cli`) has a
+   documented command, `bl usage token-plan --output json`
+   ([docs](https://www.alibabacloud.com/help/en/model-studio/cli/usage-quota)),
+   which prints, per quota window, `per<N><Hour|Day|Week|Month>Percentage`
+   (the used share, 0 to 1) and `...ResetTime` (Unix ms), plus
+   `hasQuotaData`. When `bl_binary` is on the daemon's PATH, each read runs it
+   and its windows become the seat's (blocked while one is used up, until its
+   reset). It reads the plan of whoever signed it in on that machine
+   (`bl auth login --oauth --console-site international`). If it fails (not
+   signed in), the turns decide, with a warning note.
+3. **OpenCode's turns and probes**, as above and below.
+
+No Credit figure is ever estimated: Alibaba publishes no per-model Credit
+prices.
+
+**Credentials.** The daemon keeps the optional secrets (the OpenRouter
+management key, the Alibaba AccessKey) as Keychain generic passwords, account
+`$USER`. A write runs `/usr/bin/security -i` with the
+`add-generic-password -U ...` command on stdin, so the secret never appears in
+a command's arguments, then reads the item back. Secrets are limited to
+letters, digits and `. _ ~ + / = -` (8 to 512 characters), which keeps the
+stdin line from being split. They are never logged, and the API answers with
+their last four characters only. See the API below.
 
 **Probes.** While a `turns` seat is blocked by a quota failure, and only
 then, agent-quotas asks it one minimal question to learn whether its quota
@@ -456,6 +493,19 @@ Read endpoints:
 
 Acting endpoints:
 
+- `GET /v1/credentials` → `{schema_version, credentials: [{name, label,
+  present, source: keychain|env, last4, keychain, fields: [{key, label,
+  keychain_service, env}]}]}`: `openrouter-management` (field `key`) and
+  `alibaba-accesskey` (fields `id`, `secret`). `keychain` is false off macOS:
+  set the fields' `env` variables there.
+- `POST /v1/credentials/{name}` `{"values": {"key": "…"}}` checks the secret
+  with one read-only call (OpenRouter `GET /api/v1/activity`; Alibaba
+  `GetSubscriptionSeatDetails`) and stores it only if that succeeds, then
+  re-reads the OpenCode seats and drops the cached activity → `{ok, message,
+  credential}`. Refusals: 422 `invalid_key` (not a key's shape), 422
+  `check_failed` (the provider's error, prefixed "Not saved:"), 501
+  `no_keychain` (naming the environment variable to set instead).
+- `DELETE /v1/credentials/{name}` removes the Keychain items → `{ok, credential}`.
 - `POST /v1/refresh` `{"ids": ["claude:work"]}`
 - `POST /v1/continue/check` `{"kind": "native", "scope": "claude-work"}` or
   `{"kind": "paseo", "path": "<registration file>"}` (empty: all): queue a check now
