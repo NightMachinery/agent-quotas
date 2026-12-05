@@ -2,13 +2,9 @@ package opencode
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"runtime"
-	"strings"
-	"time"
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
+	"github.com/NightMachinery/agent-quotas/internal/creds"
 	"github.com/NightMachinery/agent-quotas/internal/procx"
 )
 
@@ -49,23 +45,8 @@ const ManagementKeyEnv = "OPENROUTER_MANAGEMENT_KEY"
 // opencode.openrouter_management_keychain. "" with a nil error means none is
 // stored. The key is read at call time and never logged.
 func ManagementKey(ctx context.Context, cfg *config.Config, runner procx.Runner) (string, error) {
-	if s := strings.TrimSpace(os.Getenv(ManagementKeyEnv)); s != "" {
-		return s, nil
-	}
-	service := cfg.OpenCode.OpenRouterManagementKeychain
-	if runtime.GOOS != "darwin" || service == "" || service == "-" {
-		return "", nil
-	}
-	res, err := runner.Run(ctx, procx.Cmd{Argv: []string{"/usr/bin/security", "find-generic-password", "-s", service, "-w"},
-		Timeout: 10 * time.Second})
-	if res.ExitCode == 44 { // errSecItemNotFound
-		return "", nil
-	}
-	if err != nil {
-		// stderr names the item, never its secret.
-		return "", fmt.Errorf("keychain %q: %s", service, strings.TrimSpace(string(res.Stderr)))
-	}
-	return strings.TrimSpace(string(res.Stdout)), nil
+	v, _, err := creds.Lookup(ctx, creds.Keychain{Runner: runner}, ManagementKeyEnv, cfg.OpenCode.OpenRouterManagementKeychain)
+	return v, err
 }
 
 // ActivityRows turns activity into spend rows of the given OpenCode
