@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
@@ -26,11 +29,29 @@ type Reader struct {
 	discover func() ([]Provider, error)
 	// openRouterURL overrides OpenRouter's API base (tests).
 	openRouterURL string
+	// logf logs what the user may need to see later (a probe's error).
+	logf func(format string, args ...any)
+
+	probeMu    sync.Mutex
+	probeLocks map[string]*sync.Mutex
+}
+
+func (r *Reader) probeLock(id string) *sync.Mutex {
+	r.probeMu.Lock()
+	defer r.probeMu.Unlock()
+	if r.probeLocks == nil {
+		r.probeLocks = map[string]*sync.Mutex{}
+	}
+	if r.probeLocks[id] == nil {
+		r.probeLocks[id] = &sync.Mutex{}
+	}
+	return r.probeLocks[id]
 }
 
 // NewReader builds the OpenCode reader.
 func NewReader(cfg *config.Config, runner procx.Runner, client *http.Client) *Reader {
-	r := &Reader{cfg: cfg, runner: runner, http: client}
+	r := &Reader{cfg: cfg, runner: runner, http: client,
+		logf: log.New(os.Stderr, "agent-quotas: ", log.LstdFlags).Printf}
 	r.discover = func() ([]Provider, error) { return Discover(cfg) }
 	return r
 }
@@ -87,6 +108,8 @@ type Native struct {
 	// failure was first seen: credits bought after it clear the failure.
 	FailureCredits *float64      `json:"failure_credits,omitempty"`
 	Credit         *model.Credit `json:"credit,omitempty"`
+	// Probe is the probing of LastTurn's quota failure (turns seats).
+	Probe *ProbeState `json:"probe,omitempty"`
 }
 
 type bucket struct {
@@ -127,6 +150,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		}
 	}
 
+	var probe *ProbeState
 	switch p.Kind {
 	case KindOpenRouter:
 		if err := r.readOpenRouter(ctx, p, &snap, last, prev, now); err != nil {
@@ -143,9 +167,9 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 				return model.Snapshot{}, terr
 			}
 		}
-		readTurns(p, &snap, last, now)
+		probe = r.readTurns(ctx, p, &snap, last, prev, now)
 	}
-	snap.Native = nativeRow(p, snap, last, prev, now)
+	snap.Native = nativeRow(p, snap, last, prev, probe)
 	return snap, nil
 }
 
@@ -304,21 +328,22 @@ func (r *Reader) readOpenRouter(ctx context.Context, p Provider, snap *model.Sna
 
 // readTurns is the verdict of a seat with no usage API: the newest turn's
 // outcome. A quota failure blocks until its reset (from the error, or the
-// configured monthly reset); after that reset the seat is presumed usable.
-func readTurns(p Provider, snap *model.Snapshot, last *Turn, now time.Time) {
+// configured monthly reset), or until a probe succeeds; after that reset the
+// seat is presumed usable. It returns the probe state to carry.
+func (r *Reader) readTurns(ctx context.Context, p Provider, snap *model.Snapshot, last *Turn, prev *Native, now time.Time) *ProbeState {
 	snap.Source = SourceTurns
 	snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
 		Text: "no usage API: the verdict is the last OpenCode turn's outcome"})
 	if last == nil {
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info, Text: "no recent OpenCode turn on this provider"})
-		return
+		return nil
 	}
 	at := time.Unix(int64(last.At), 0)
 	if last.Outcome == "ok" {
 		snap.Verdict = model.Usable
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
 			Text: "last turn succeeded at " + at.Local().Format("2006-01-02 15:04")})
-		return
+		return nil
 	}
 	resets := last.ResetsAt
 	if resets == 0 && !p.MonthlyReset.IsZero() {
@@ -329,16 +354,55 @@ func readTurns(p Provider, snap *model.Snapshot, last *Turn, now time.Time) {
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
 			Text: "presumed usable: the quota failure at " + at.Local().Format("2006-01-02 15:04") +
 				" is before the reset at " + time.Unix(int64(resets), 0).Local().Format("2006-01-02 15:04")})
-		return
+		return nil
+	}
+	var prevProbe *ProbeState
+	if prev != nil {
+		prevProbe = prev.Probe
+	}
+	st, _ := r.probeFailure(ctx, p, *last, prevProbe, now)
+	if st.Outcome == ProbeOK {
+		snap.Verdict = model.Usable
+		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+			Text: "quota back: a probe of " + st.Model + " at " + time.Unix(int64(st.LastAt), 0).Local().Format("2006-01-02 15:04") +
+				" succeeded after the quota failure at " + at.Local().Format("2006-01-02 15:04")})
+		return &st
 	}
 	snap.Verdict = model.Blocked
 	snap.BlockedReasons = []string{"OpenCode turn failed: " + shortMessage(*last)}
 	if resets > 0 {
 		snap.BlockedUntil = fp(resets)
-	} else {
-		snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
-			Text: "reset time unknown: set opencode.providers[].monthly_reset, or a successful turn clears it"})
 	}
+	switch {
+	case !p.Probe:
+		if resets == 0 {
+			snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
+				Text: "reset time unknown and probing is off: set opencode.providers[].monthly_reset, or a successful turn clears it"})
+		}
+	case st.Count == 0:
+		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+			Text: "first probe at " + st.NextProbe(last.At).Local().Format("15:04")})
+	default:
+		sev := model.Info
+		if st.Outcome == ProbeError {
+			sev = model.Warning
+		}
+		snap.Notes = append(snap.Notes, model.Note{Severity: sev,
+			Text: fmt.Sprintf("probe %d at %s: %s; next at %s", st.Count,
+				time.Unix(int64(st.LastAt), 0).Local().Format("15:04"), probeText(st),
+				st.NextProbe(last.At).Local().Format("15:04"))})
+	}
+	return &st
+}
+
+func probeText(st ProbeState) string {
+	switch st.Outcome {
+	case ProbeQuota:
+		return "still out of quota"
+	case ProbeError:
+		return "error, not counted as recovery: " + st.Message
+	}
+	return st.Outcome
 }
 
 // nextMonthly is the first monthly repetition of anchor after t.
@@ -369,9 +433,9 @@ func shortMessage(t Turn) string {
 	return msg
 }
 
-func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, now time.Time) json.RawMessage {
+func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState) json.RawMessage {
 	n := Native{Account: p.ID, Label: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
-		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan}
+		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe}
 	n.State = map[string]string{model.Usable: "usable", model.Blocked: "blocked", model.Unknown: "unknown",
 		model.SignedOut: "no API key"}[s.Verdict]
 	if s.Error != nil {

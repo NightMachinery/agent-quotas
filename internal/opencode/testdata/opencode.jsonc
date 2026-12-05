@@ -4,12 +4,13 @@
   "providers": {
     "alibaba-model-studio": {
       "name": "Alibaba Cloud Token Plan",
+      "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "baseURL": "https://token-plan.example.invalid/compatible-mode/v1", // a comment
         "apiKey": "{file:KEYFILE}",
       },
       /* block comment */
-      "models": {"glm-5.4": {"name": "GLM // not a comment"}},
+      "models": {"glm-5.4": {"name": "GLM // not a comment"}, "deepseek-v4.1-flash": {}},
     },
   },
 }

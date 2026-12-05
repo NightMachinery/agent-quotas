@@ -84,7 +84,10 @@ func TestDiscover(t *testing.T) {
 	if a.Label != "Alibaba Cloud Token Plan" || a.Kind != KindTurns || a.MonthlyReset.IsZero() {
 		t.Errorf("alibaba: %+v", a)
 	}
-	if o := got["openrouter"]; o.Label != "OpenRouter" || o.Kind != KindOpenRouter {
+	if !a.Probe || a.Package == "" || ProbeModelOf(a) != "deepseek-v4.1-flash" || len(a.Models) != 2 {
+		t.Errorf("alibaba probe: %+v", a)
+	}
+	if o := got["openrouter"]; o.Label != "OpenRouter" || o.Kind != KindOpenRouter || o.Probe {
 		t.Errorf("openrouter: %+v", o)
 	}
 	if got["extra"].Label != "Extra Plan" {
@@ -95,6 +98,15 @@ func TestDiscover(t *testing.T) {
 	}
 	if key, err := got["openrouter"].APIKey(cfg); err != nil || key != "sk-or-fake-0000" {
 		t.Errorf("openrouter key from auth.json: %q %v", key, err)
+	}
+
+	off := false
+	cfg.OpenCode.Providers = []config.OpenCodeProvider{{ID: "alibaba-model-studio", Probe: &off, ProbeModel: "glm-5.4"}}
+	provs, _ = Discover(cfg)
+	for _, p := range provs {
+		if p.ID == "alibaba-model-studio" && (p.Probe || ProbeModelOf(p) != "glm-5.4") {
+			t.Errorf("probe off by config: %+v", p)
+		}
 	}
 
 	cfg.OpenCode.Providers = []config.OpenCodeProvider{{ID: "openrouter", Disabled: true}}

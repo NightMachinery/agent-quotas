@@ -97,6 +97,14 @@ type OpenCodeProvider struct {
 	// resets on its anniversary. A seat blocked by a quota failure is
 	// presumed usable again at the next such instant after the failure.
 	MonthlyReset string `json:"monthly_reset,omitempty"`
+	// Probe sends a minimal request (one word, one output token) while a
+	// "turns" seat is blocked, to see whether its quota is back; nil means
+	// true. False never probes: the seat waits for its reset or a later
+	// successful turn.
+	Probe *bool `json:"probe,omitempty"`
+	// ProbeModel is the model the probe asks; "" picks the lightest-named
+	// of the provider's configured models (flash, lite, mini, ...).
+	ProbeModel string `json:"probe_model,omitempty"`
 	// Disabled drops a discovered provider.
 	Disabled bool `json:"disabled,omitempty"`
 }

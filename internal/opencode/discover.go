@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,9 +36,20 @@ type Provider struct {
 	// MonthlyReset is a past instant at which the plan resets, monthly;
 	// zero when not configured.
 	MonthlyReset time.Time
+	// Package is the provider's AI SDK package ("npm" in OpenCode 1,
+	// "package" in OpenCode 2): it tells an Anthropic-style API from an
+	// OpenAI-compatible one.
+	Package string
+	// Models are the model ids configured for the provider, sorted.
+	Models []string
+	// Probe and ProbeModel: see config.OpenCodeProvider.
+	Probe      bool
+	ProbeModel string
 	// apiKey is the provider's apiKey setting as written in OpenCode's
 	// config ("{env:X}", "{file:path}" or a literal); never logged.
 	apiKey string
+	// probeSet: the config decided Probe.
+	probeSet bool
 }
 
 // ConfigDir is OpenCode's config directory.
@@ -124,6 +136,12 @@ func Discover(cfg *config.Config) ([]Provider, error) {
 		if c.Kind != "" {
 			p.Kind = c.Kind
 		}
+		if c.Probe != nil {
+			p.probeSet, p.Probe = true, *c.Probe
+		}
+		if c.ProbeModel != "" {
+			p.ProbeModel = c.ProbeModel
+		}
 		if c.MonthlyReset != "" {
 			if t, err := time.Parse(time.RFC3339, c.MonthlyReset); err == nil {
 				p.MonthlyReset = t
@@ -144,6 +162,10 @@ func Discover(cfg *config.Config) ([]Provider, error) {
 				p.Kind = KindOpenRouter
 			}
 		}
+		if !p.probeSet {
+			p.Probe = p.Kind == KindTurns
+		}
+		sort.Strings(p.Models)
 		out = append(out, *p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -185,6 +207,18 @@ func addConfigProviders(found map[string]*Provider, doc map[string]any) {
 			}
 			if s, _ := entry["api"].(string); s != "" && p.BaseURL == "" {
 				p.BaseURL = s
+			}
+			for _, pk := range []string{"npm", "package"} {
+				if s, _ := entry[pk].(string); s != "" {
+					p.Package = s
+				}
+			}
+			if models, ok := entry["models"].(map[string]any); ok {
+				for m := range models {
+					if !slices.Contains(p.Models, m) {
+						p.Models = append(p.Models, m)
+					}
+				}
 			}
 		}
 	}

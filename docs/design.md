@@ -117,7 +117,8 @@ JSON, every key optional:
   },
   "opencode": {
     "providers": [
-      {"id": "alibaba-model-studio", "monthly_reset": "2026-11-17T08:00:00Z"}
+      {"id": "alibaba-model-studio", "monthly_reset": "2026-11-17T08:00:00Z",
+       "probe": true, "probe_model": ""}
     ],
     "discover": true,
     "config_dir": "", "data_dir": "",
@@ -246,7 +247,7 @@ providers in OpenCode's config (`opencode.json`, `opencode.jsonc` or
 the map `provider`, OpenCode 2 `providers`) and the provider ids in its
 `auth.json` (`${XDG_DATA_HOME:-~/.local/share}/opencode`). Entries in
 `opencode.providers` override a discovered provider by id (`label`, `kind`,
-`monthly_reset`), add one discovery cannot see, or drop one
+`monthly_reset`, `probe`, `probe_model`), add one discovery cannot see, or drop one
 (`disabled: true`). The label is the config's `name`, else a known name,
 else the id.
 
@@ -283,9 +284,36 @@ base URL, `turns` otherwise):
   anything: a success is `usable`, a limit failure `blocked` until the reset
   the error gives (`metadata.resets_at`) or, when `monthly_reset` is set,
   the next monthly repetition of it after the failure; once that has passed
-  the seat is presumed `usable` (with a warning note). With neither, it
-  stays `blocked` until a later turn succeeds. No turn at all is `unknown`:
-  numbers are never invented.
+  the seat is presumed `usable` (with a warning note). Otherwise it stays
+  `blocked` until a probe (below) or a later turn succeeds. No turn at all
+  is `unknown`: numbers are never invented.
+
+**Probes.** While a `turns` seat is blocked by a quota failure, and only
+then, agent-quotas asks it one minimal question to learn whether its quota
+is back: a one-word prompt with `max_tokens` 1, no tools and no system
+prompt, to the model `probe_model` names, else the configured model whose
+name sounds lightest (`flash`, then `lite`, `mini`, `nano`, `turbo`,
+`small`, `haiku`, `air`; then the shortest name). It posts to
+`<baseURL>/chat/completions` (OpenAI-compatible), or `<baseURL>/messages`
+when the provider's package is an Anthropic one. Schedule: the first probe
+15 minutes after the failed turn, the second 30 minutes after the first,
+then one an hour, at most one in flight per seat; since a seat is read every
+`min_interval_s` (300 s), a probe goes out within that of its due time. The
+schedule is kept in the snapshot (`native.probe`: the failed turn's id, the
+count, the last probe's time, outcome and model), so a restart neither
+repeats nor forgets it, and a new failure starts a new schedule. Outcomes:
+a success (any 2xx) makes the seat `usable`, which auto-continue sees as it
+sees any recovery; a quota refusal (HTTP 402, or a body saying
+`insufficient_quota`, "quota has been exhausted", "exceeded your current
+quota" and the like; a plain 429 rate limit is not one) keeps it `blocked`;
+any other error keeps it `blocked`, is logged, and shows as a warning note.
+Probing is on for every `turns` seat; `"probe": false` on a provider turns
+it off. What a probe costs on Alibaba's Token Plan: a refused call is
+blocked, not billed ("calls that consume Credits are blocked and are not
+automatically converted to pay-as-you-go billing", [Token Plan usage
+quota](https://www.alibabacloud.com/help/en/model-studio/token-plan-usage-quota));
+a successful one draws a few input tokens and one output token's worth of
+plan Credits, no money.
 
 OpenCode's turns come from its database (`opencode.db`, table
 `session_message`), read with the `sqlite3` command (the module uses the
