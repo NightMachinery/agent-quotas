@@ -250,6 +250,9 @@ type accountView struct {
 	Error, Login                              any // string or nil
 	Windows                                   []windowView
 	Notes                                     []noteView
+	// Credit is a prepaid balance (an OpenRouter seat's), from the row's
+	// _display_credit; nil for accounts without one.
+	Credit *Object
 }
 
 func (a accountView) object() *Object {
@@ -280,6 +283,9 @@ func (a accountView) object() *Object {
 		notes = append(notes, no)
 	}
 	o.Set("notes", notes)
+	if a.Credit != nil {
+		o.Set("credit", a.Credit)
+	}
 	return o
 }
 
@@ -426,6 +432,11 @@ func accountModel(account *Object, now float64) accountView {
 	if raw, ok := account.Get("account").(string); !ok || label != raw {
 		name = label + " [" + Clean(account.Get("account")) + "]"
 	}
+	// A row that names itself fully (an OpenCode seat: "OpenRouter") needs
+	// no [account] suffix.
+	if s, ok := account.Get("_display_name").(string); ok && s != "" {
+		name = Clean(s)
+	}
 	view := accountView{
 		Account: Clean(account.Get("account")),
 		Name:    name,
@@ -437,6 +448,9 @@ func accountModel(account *Object, now float64) accountView {
 	}
 	if e := Clean(account.Get("error")); e != "" {
 		view.Error = e
+	}
+	if c := asObject(account.Get("_display_credit")); c != nil {
+		view.Credit = c
 	}
 	if v, ok := signed.(bool); ok && !v {
 		if !account.Has("account") {
@@ -611,6 +625,9 @@ func renderAccounts(accounts []*Object, columns int, color bool, absolute string
 			}
 			out = append(out, rstrip(line))
 		}
+		if c := p.view.Credit; c != nil {
+			out = append(out, "  "+Clip(creditLine(c), columns-2))
+		}
 		for _, n := range p.view.Notes {
 			code := 2
 			switch n.Severity {
@@ -676,4 +693,31 @@ func safeRender(f func() string) (out string, err error) {
 		}
 	}()
 	return f(), nil
+}
+
+// creditLine is a prepaid balance in one terminal line: "credit left $26.58
+// of $119.93 · spent $2.75 today, $9.40 this week, $21.30 this month (UTC)".
+func creditLine(c *Object) string {
+	num := func(k string) (float64, bool) {
+		n, ok := asNumLoose(c.Get(k))
+		return n.F, ok
+	}
+	money := func(f float64) string { return "$" + strconv.FormatFloat(f, 'f', 2, 64) }
+	line := "credit left"
+	if r, ok := num("remaining"); ok {
+		line += " " + money(r)
+	}
+	if t, ok := num("total"); ok {
+		line += " of " + money(t)
+	}
+	var spent []string
+	for _, p := range [][2]string{{"spent_today", "today"}, {"spent_week", "this week"}, {"spent_month", "this month"}} {
+		if v, ok := num(p[0]); ok {
+			spent = append(spent, money(v)+" "+p[1])
+		}
+	}
+	if len(spent) > 0 {
+		line += " · spent " + strings.Join(spent, ", ") + " (UTC)"
+	}
+	return line
 }

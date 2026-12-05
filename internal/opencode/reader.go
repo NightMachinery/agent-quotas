@@ -90,17 +90,22 @@ func (r *Reader) provider(name string) (Provider, error) {
 // shows (the shape of an Antigravity row: buckets and display fields), plus
 // what the verdict was built from.
 type Native struct {
-	Account string      `json:"account"`
-	Label   string      `json:"label"`
-	Tier    *string     `json:"tier"`
-	Email   *string     `json:"email"`
-	Error   *string     `json:"error"`
-	Buckets []bucket    `json:"buckets"`
-	State   string      `json:"_display_state"`
-	Source  string      `json:"_display_source"`
-	Notes   [][2]string `json:"_display_notes"`
-	Kind    string      `json:"kind"`
-	Verdict string      `json:"verdict"`
+	Account string `json:"account"`
+	Label   string `json:"label"`
+	// DisplayName is the card's title: the label alone, since an OpenCode
+	// seat's label already names it.
+	DisplayName string `json:"_display_name"`
+	// DisplayCredit is the balance agent-status shows once, as a figure.
+	DisplayCredit *model.Credit `json:"_display_credit,omitempty"`
+	Tier          *string       `json:"tier"`
+	Email         *string       `json:"email"`
+	Error         *string       `json:"error"`
+	Buckets       []bucket      `json:"buckets"`
+	State         string        `json:"_display_state"`
+	Source        string        `json:"_display_source"`
+	Notes         [][2]string   `json:"_display_notes"`
+	Kind          string        `json:"kind"`
+	Verdict       string        `json:"verdict"`
 	// LastTurn is the newest OpenCode turn on this provider that says
 	// something about quota (a success or a quota failure).
 	LastTurn *Turn `json:"last_turn,omitempty"`
@@ -177,10 +182,10 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 // limit's reset time has passed, or credits were bought since it was seen.
 func failureCleared(t Turn, baseline *float64, credits *ORCredits, now time.Time) (bool, string) {
 	if t.ResetsAt > 0 && model.Unix(now) >= t.ResetsAt {
-		return true, "its limit reset at " + time.Unix(int64(t.ResetsAt), 0).Format(time.RFC3339)
+		return true, "its limit reset " + when(time.Unix(int64(t.ResetsAt), 0), now)
 	}
 	if baseline != nil && credits != nil && credits.TotalCredits > *baseline+1e-9 {
-		return true, "credits were added since"
+		return true, "credits were added"
 	}
 	return false, ""
 }
@@ -301,13 +306,13 @@ func (r *Reader) readOpenRouter(ctx context.Context, p Provider, snap *model.Sna
 		}
 		if ok, why := failureCleared(*last, baseline, credits, now); ok {
 			snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-				Text: "the last OpenCode turn failed on quota, but " + why})
+				Text: "Quota back: " + why})
 		} else {
 			var at *float64
 			if last.ResetsAt > 0 {
 				at = fp(last.ResetsAt)
 			}
-			block("OpenCode turn failed: "+shortMessage(*last), at)
+			block("Out of quota since "+clock(time.Unix(int64(last.At), 0), now)+": "+shortMessage(*last), at)
 		}
 	}
 	if len(reasons) > 0 {
@@ -332,17 +337,15 @@ func (r *Reader) readOpenRouter(ctx context.Context, p Provider, snap *model.Sna
 // seat is presumed usable. It returns the probe state to carry.
 func (r *Reader) readTurns(ctx context.Context, p Provider, snap *model.Snapshot, last *Turn, prev *Native, now time.Time) *ProbeState {
 	snap.Source = SourceTurns
-	snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-		Text: "no usage API: the verdict is the last OpenCode turn's outcome"})
 	if last == nil {
-		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info, Text: "no recent OpenCode turn on this provider"})
+		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+			Text: fmt.Sprintf("No OpenCode call in the last %d days", r.cfg.OpenCode.LookbackDays)})
 		return nil
 	}
 	at := time.Unix(int64(last.At), 0)
 	if last.Outcome == "ok" {
 		snap.Verdict = model.Usable
-		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-			Text: "last turn succeeded at " + at.Local().Format("2006-01-02 15:04")})
+		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info, Text: "Last call OK " + when(at, now)})
 		return nil
 	}
 	resets := last.ResetsAt
@@ -352,8 +355,7 @@ func (r *Reader) readTurns(ctx context.Context, p Provider, snap *model.Snapshot
 	if resets > 0 && model.Unix(now) >= resets {
 		snap.Verdict = model.Usable
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
-			Text: "presumed usable: the quota failure at " + at.Local().Format("2006-01-02 15:04") +
-				" is before the reset at " + time.Unix(int64(resets), 0).Local().Format("2006-01-02 15:04")})
+			Text: "Presumed back: ran out " + when(at, now) + ", and the plan reset " + when(time.Unix(int64(resets), 0), now)})
 		return nil
 	}
 	var prevProbe *ProbeState
@@ -364,12 +366,11 @@ func (r *Reader) readTurns(ctx context.Context, p Provider, snap *model.Snapshot
 	if st.Outcome == ProbeOK {
 		snap.Verdict = model.Usable
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-			Text: "quota back: a probe of " + st.Model + " at " + time.Unix(int64(st.LastAt), 0).Local().Format("2006-01-02 15:04") +
-				" succeeded after the quota failure at " + at.Local().Format("2006-01-02 15:04")})
+			Text: "Quota back: a check " + when(time.Unix(int64(st.LastAt), 0), now) + " succeeded"})
 		return &st
 	}
 	snap.Verdict = model.Blocked
-	snap.BlockedReasons = []string{"OpenCode turn failed: " + shortMessage(*last)}
+	snap.BlockedReasons = []string{"Out of quota since " + clock(at, now) + ": " + shortMessage(*last)}
 	if resets > 0 {
 		snap.BlockedUntil = fp(resets)
 	}
@@ -377,20 +378,19 @@ func (r *Reader) readTurns(ctx context.Context, p Provider, snap *model.Snapshot
 	case !p.Probe:
 		if resets == 0 {
 			snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
-				Text: "reset time unknown and probing is off: set opencode.providers[].monthly_reset, or a successful turn clears it"})
+				Text: "Reset unknown and checks are off: set monthly_reset in agent-quotas' config"})
 		}
 	case st.Count == 0:
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-			Text: "first probe at " + st.NextProbe(last.At).Local().Format("15:04")})
+			Text: "Next check " + when(st.NextProbe(last.At), now)})
 	default:
 		sev := model.Info
 		if st.Outcome == ProbeError {
 			sev = model.Warning
 		}
 		snap.Notes = append(snap.Notes, model.Note{Severity: sev,
-			Text: fmt.Sprintf("probe %d at %s: %s; next at %s", st.Count,
-				time.Unix(int64(st.LastAt), 0).Local().Format("15:04"), probeText(st),
-				st.NextProbe(last.At).Local().Format("15:04"))})
+			Text: fmt.Sprintf("Checked %s: %s. Next check %s", when(time.Unix(int64(st.LastAt), 0), now),
+				probeText(st), when(st.NextProbe(last.At), now))})
 	}
 	return &st
 }
@@ -400,7 +400,7 @@ func probeText(st ProbeState) string {
 	case ProbeQuota:
 		return "still out of quota"
 	case ProbeError:
-		return "error, not counted as recovery: " + st.Message
+		return "the check failed (" + st.Message + ")"
 	}
 	return st.Outcome
 }
@@ -434,14 +434,14 @@ func shortMessage(t Turn) string {
 }
 
 func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState) json.RawMessage {
-	n := Native{Account: p.ID, Label: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
+	n := Native{Account: p.ID, Label: p.Label, DisplayName: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
 		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe}
 	n.State = map[string]string{model.Usable: "usable", model.Blocked: "blocked", model.Unknown: "unknown",
 		model.SignedOut: "no API key"}[s.Verdict]
 	if s.Error != nil {
 		n.State = "unavailable"
 	}
-	n.Source = map[string]string{"api": "OpenRouter API", SourceTurns: "OpenCode turns"}[s.Source]
+	n.Source = map[string]string{"api": "OpenRouter API", SourceTurns: "OpenCode calls"}[s.Source]
 	if last != nil && last.Outcome == "quota" {
 		switch {
 		case prev != nil && prev.LastTurn != nil && prev.LastTurn.ID == last.ID && prev.FailureCredits != nil:
@@ -451,17 +451,17 @@ func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *Pr
 		}
 	}
 	for _, w := range s.Windows {
+		if w.Key == "credits" && s.Credit != nil {
+			continue // shown once, as the credit figure
+		}
 		n.Buckets = append(n.Buckets, bucket{ID: w.Key, Group: w.Family, Used: w.UsedPercent, ResetsAt: w.ResetsAt,
 			Family: w.Family, Window: w.Window})
 	}
-	if c := s.Credit; c != nil {
-		// The header's tier slot, so the balance is the first thing read.
-		n.Tier = model.S(fmt.Sprintf("$%.2f credit left", c.Remaining))
-		note := fmt.Sprintf("credit left: $%.2f of $%.2f", c.Remaining, c.Total)
-		if c.SpentToday != nil && c.SpentMonth != nil {
-			note += fmt.Sprintf("; spent $%.2f today, $%.2f this month (UTC)", *c.SpentToday, *c.SpentMonth)
-		}
-		n.Notes = append(n.Notes, [2]string{"info", note})
+	if s.Credit != nil {
+		// The balance is shown once, as a figure (agent-status' credit),
+		// not also as a tier chip and a note.
+		n.Tier = nil
+		n.DisplayCredit = s.Credit
 	}
 	for _, r := range s.BlockedReasons {
 		n.Notes = append(n.Notes, [2]string{"alarm", r})
@@ -505,4 +505,23 @@ func orDefault(s, d string) string {
 		return d
 	}
 	return s
+}
+
+// clock is a time as a person reads it on a status card: "17:50" today,
+// "Fri 4 Dec 17:50" another day.
+func clock(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04")
+	}
+	return t.Format("Mon 2 Jan 15:04")
+}
+
+// when is clock with its preposition: "at 17:50", "on Fri 4 Dec 17:50".
+func when(t, now time.Time) string {
+	c := clock(t, now)
+	if strings.Contains(c, " ") {
+		return "on " + c
+	}
+	return "at " + c
 }

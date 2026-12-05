@@ -478,7 +478,14 @@ command name only:
   sign-in check the shell's agy helpers share (see the Antigravity reader).
 - `agent-quotas agent-status [--json] [claude codex agy opencode]`: the combined
   document `{generated_at, providers: [{agent, title, error, accounts}]}` that
-  the control page reads, and the terminal report.
+  the control page reads, and the terminal report. An account is `{account,
+  name, state, tier, source, email, error, login, windows, notes}`, plus
+  `credit` (`{currency, total, used, remaining, spent_today, spent_week,
+  spent_month}`) for a prepaid balance such as an OpenRouter seat's, which is
+  then shown once, as that figure, rather than as a tier, a credits window and
+  a note. A native row may name itself with `_display_name` (an OpenCode
+  seat's label, "OpenRouter"); otherwise a label that differs from the
+  account id gets an `[account]` suffix.
 
 Each provider reader stores its legacy per-account row as the snapshot's
 `native` field, so these subcommands assemble documents from snapshots without

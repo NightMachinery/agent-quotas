@@ -218,7 +218,8 @@ func TestOpenRouterSeat(t *testing.T) {
 		t.Errorf("free window: %+v", w)
 	}
 	var n Native
-	if err := json.Unmarshal(s.Native, &n); err != nil || n.State != "blocked" || len(n.Buckets) != 4 {
+	if err := json.Unmarshal(s.Native, &n); err != nil || n.State != "blocked" || len(n.Buckets) != 3 ||
+		n.DisplayName != "OpenRouter" || n.DisplayCredit == nil || n.Tier != nil {
 		t.Errorf("native: %s", s.Native)
 	}
 }
@@ -241,20 +242,20 @@ func TestOpenRouterQuotaFailureClearsOnTopUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The budget blocks too; the failure must be one of the reasons.
-	if s.Verdict != model.Blocked || !strings.Contains(strings.Join(s.BlockedReasons, ";"), "OpenCode turn failed") {
+	if s.Verdict != model.Blocked || !strings.Contains(strings.Join(s.BlockedReasons, ";"), "Out of quota since") {
 		t.Fatalf("a quota failure with a positive balance blocks: %s %v", s.Verdict, s.BlockedReasons)
 	}
 	// Same balance on the next read: still blocked by the failure.
 	opts.Previous = &s
 	s2, _ := r.Read(context.Background(), ref("openrouter"), opts)
-	if !strings.Contains(strings.Join(s2.BlockedReasons, ";"), "OpenCode turn failed") {
+	if !strings.Contains(strings.Join(s2.BlockedReasons, ";"), "Out of quota since") {
 		t.Errorf("failure dropped without a top-up: %v", s2.BlockedReasons)
 	}
 	// Credits bought: the failure no longer blocks.
 	credits = `{"data":{"total_credits":60,"total_usage":39.99}}`
 	opts.Previous = &s2
 	s3, _ := r.Read(context.Background(), ref("openrouter"), opts)
-	if strings.Contains(strings.Join(s3.BlockedReasons, ";"), "OpenCode turn failed") {
+	if strings.Contains(strings.Join(s3.BlockedReasons, ";"), "Out of quota since") {
 		t.Errorf("failure kept after a top-up: %v", s3.BlockedReasons)
 	}
 }
