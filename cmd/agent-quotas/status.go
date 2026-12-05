@@ -70,7 +70,7 @@ func writeStatus(w io.Writer, doc model.Document, now time.Time) {
 		}
 		fmt.Fprintln(w, strings.TrimRight(head+"  "+strings.Join(meta, "  "), " "))
 		if c := s.Credit; c != nil {
-			line := fmt.Sprintf("    credit left  $%.2f of $%.2f", c.Remaining, c.Total)
+			line := fmt.Sprintf("    credit left  $%.2f", c.Remaining)
 			var spent []string
 			for _, p := range []struct {
 				label string

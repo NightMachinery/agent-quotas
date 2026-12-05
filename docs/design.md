@@ -266,12 +266,13 @@ base URL, `turns` otherwise):
 - **`openrouter`**: `GET /api/v1/key` and `GET /api/v1/credits`. OpenRouter
   documents `/credits` for management keys, but it answers an ordinary key
   too (checked 2026-12-05); a 401 or 403 there drops only the credit.
-  Windows: `credits` (account credits used, never resets), `key-limit` (the
+  Windows: `key-limit` (the
   key's own cap; reset at the next UTC boundary of `limit_reset`), one
   `budget-<scope>` per guardrail or workspace budget (`resets_at`), and
   `free-daily` (free-model requests, scope `model`, UTC midnight, never
   blocks the account). `credit` carries the balance and the key's
-  `usage_daily|weekly|monthly`. Blocked when the credits are used up, the
+  `usage_daily|weekly|monthly`; the views show what is left and the spend,
+  never the total ever bought (`total` stays in the JSON). Blocked when the credits are used up, the
   key limit or a budget is spent, or the newest OpenCode turn on this
   provider failed on a limit (below) and has not been cleared since: its
   `resets_at` passed, or the account's total credits rose above what they

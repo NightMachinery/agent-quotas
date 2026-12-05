@@ -211,8 +211,13 @@ func TestOpenRouterSeat(t *testing.T) {
 		*w.ResetsAt != float64(time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC).Unix()) {
 		t.Errorf("key limit window: %+v", w)
 	}
-	if w := keys["credits"]; *w.UsedPercent != 75 || w.Blocking {
+	// The share used of all credit ever bought is not a window: the credit
+	// left and the spend are shown instead (Snapshot.Credit).
+	if w, ok := keys["credits"]; ok {
 		t.Errorf("credits window: %+v", w)
+	}
+	if s.Credit == nil || s.Credit.Remaining <= 0 {
+		t.Errorf("credit: %+v", s.Credit)
 	}
 	if w := keys["free-daily"]; w.Scope != model.ScopeModel || *w.UsedPercent != 20 {
 		t.Errorf("free window: %+v", w)

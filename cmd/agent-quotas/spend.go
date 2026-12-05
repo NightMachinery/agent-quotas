@@ -341,7 +341,7 @@ func writeSpend(doc SpendDocument) {
 	}
 	for _, s := range doc.Seats {
 		if s.Credit != nil {
-			fmt.Printf("%s: credit left $%.2f of $%.2f\n", s.Label, s.Credit.Remaining, s.Credit.Total)
+			fmt.Printf("%s: credit left $%.2f\n", s.Label, s.Credit.Remaining)
 		}
 	}
 }

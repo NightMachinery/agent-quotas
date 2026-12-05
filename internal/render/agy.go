@@ -705,7 +705,8 @@ func safeRender(f func() string) (out string, err error) {
 }
 
 // creditLine is a prepaid balance in one terminal line: "credit left $26.58
-// of $119.93 · spent $2.75 today, $9.40 this week, $21.30 this month (UTC)".
+// · spent $2.75 today, $9.40 this week, $21.30 this month (UTC)". The total
+// ever bought is left out: it says nothing about what is left.
 func creditLine(c *Object) string {
 	num := func(k string) (float64, bool) {
 		n, ok := asNumLoose(c.Get(k))
@@ -715,9 +716,6 @@ func creditLine(c *Object) string {
 	line := "credit left"
 	if r, ok := num("remaining"); ok {
 		line += " " + money(r)
-	}
-	if t, ok := num("total"); ok {
-		line += " of " + money(t)
 	}
 	var spent []string
 	for _, p := range [][2]string{{"spent_today", "today"}, {"spent_week", "this week"}, {"spent_month", "this month"}} {

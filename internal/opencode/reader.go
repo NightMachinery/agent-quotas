@@ -301,14 +301,9 @@ func (r *Reader) readOpenRouter(ctx context.Context, p Provider, snap *model.Sna
 			Remaining: credits.TotalCredits - credits.TotalUsage}
 		c.SpentToday, c.SpentWeek, c.SpentMonth = fp(k.UsageDaily), fp(k.UsageWeekly), fp(k.UsageMonthly)
 		snap.Credit = c
-		w := model.Window{Key: "credits", Family: "OpenRouter", Window: "credits", Label: "account credits",
-			Scope: model.ScopeAccount}
-		if credits.TotalCredits > 0 {
-			w.UsedPercent = fp(clamp(100 * credits.TotalUsage / credits.TotalCredits))
-		}
-		w.Blocking = c.Remaining <= 0
-		snap.Windows = append(snap.Windows, w)
-		if w.Blocking {
+		// The credit left and the spend are what matter; the share used of
+		// everything ever bought says nothing useful, so no window shows it.
+		if c.Remaining <= 0 {
 			block("credits used up", nil)
 		}
 	} else {
