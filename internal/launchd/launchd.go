@@ -145,11 +145,26 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 	}
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
 	_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", domain + "/" + Label}, Timeout: 20 * time.Second})
-	if _, err := run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootstrap", domain, path}, Timeout: 20 * time.Second}); err != nil {
-		return path, err
+	// bootout returns before launchd has let go of the job, and a bootstrap
+	// then fails ("Bootstrap failed: 5: Input/output error"), leaving the
+	// daemon unloaded. Retry for a while.
+	for try := 0; try < 6; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return path, ctx.Err()
+			case <-time.After(bootstrapRetry):
+			}
+		}
+		if _, err = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootstrap", domain, path}, Timeout: 20 * time.Second}); err == nil {
+			return path, nil
+		}
 	}
-	return path, nil
+	return path, err
 }
+
+// bootstrapRetry is the wait between bootstrap attempts (tests shorten it).
+var bootstrapRetry = 2 * time.Second
 
 // Uninstall unloads the job and removes the plist.
 func Uninstall(ctx context.Context, run procx.Runner, home string) error {
