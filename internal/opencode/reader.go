@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
+	"github.com/NightMachinery/agent-quotas/internal/creds"
 	"github.com/NightMachinery/agent-quotas/internal/model"
 	"github.com/NightMachinery/agent-quotas/internal/procx"
 )
@@ -33,6 +34,9 @@ type Reader struct {
 	lookPathFn func(string) (string, error)
 	// logf logs what the user may need to see later (a probe's error).
 	logf func(format string, args ...any)
+	// store holds the AccessKey; nil means the macOS Keychain (tests
+	// replace it).
+	store creds.Store
 
 	probeMu    sync.Mutex
 	probeLocks map[string]*sync.Mutex
@@ -117,7 +121,14 @@ type Native struct {
 	Credit         *model.Credit `json:"credit,omitempty"`
 	// Probe is the probing of LastTurn's quota failure (turns seats).
 	Probe *ProbeState `json:"probe,omitempty"`
+	// Connect names a credential the dashboard's Connect dialog can add
+	// to show more of this seat (ConnectAlibaba); "" when none is missing.
+	Connect string `json:"_display_connect,omitempty"`
 }
+
+// ConnectAlibaba is the credential a Token Plan seat needs for its exact
+// Credits: the /v1/credentials name of an Alibaba AccessKey.
+const ConnectAlibaba = "alibaba-accesskey"
 
 type bucket struct {
 	ID       string   `json:"bucket_id"`
@@ -158,6 +169,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 	}
 
 	var probe *ProbeState
+	var connect string // a credential that would show more
 	switch p.Kind {
 	case KindOpenRouter:
 		if err := r.readOpenRouter(ctx, p, &snap, last, prev, now); err != nil {
@@ -175,6 +187,28 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 			}
 		}
 		if IsTokenPlan(p) {
+			// The seat API's exact Credits first, then bl's percentages,
+			// then what OpenCode's calls suggest.
+			seat, equity, serr := r.readSeatCredits(ctx)
+			switch {
+			case serr == nil:
+				applySeatCredits(&snap, seat, equity, now)
+			case errors.Is(serr, errNoAccessKey):
+				connect = ConnectAlibaba
+			case errors.Is(serr, errNoSeat):
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+					Text: "Alibaba's seat API lists no Token Plan seat with Credits for this AccessKey's account"})
+			default:
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
+					Text: "Exact Credits unreadable (" + clipText(serr.Error()) + ")"})
+			}
+			if serr == nil {
+				if last != nil && last.Outcome == "ok" {
+					snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+						Text: "Last call OK " + when(time.Unix(int64(last.At), 0), now)})
+				}
+				break
+			}
 			windows, ok, err := r.readPlanUsage(ctx)
 			switch {
 			case ok:
@@ -197,7 +231,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		}
 		probe = r.readTurns(ctx, p, &snap, last, prev, now)
 	}
-	snap.Native = nativeRow(p, snap, last, prev, probe)
+	snap.Native = nativeRow(p, snap, last, prev, probe, connect)
 	return snap, nil
 }
 
@@ -456,15 +490,16 @@ func shortMessage(t Turn) string {
 	return msg
 }
 
-func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState) json.RawMessage {
+func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState, connect string) json.RawMessage {
 	n := Native{Account: p.ID, Label: p.Label, DisplayName: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
-		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe}
+		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe, Connect: connect}
 	n.State = map[string]string{model.Usable: "usable", model.Blocked: "blocked", model.Unknown: "unknown",
 		model.SignedOut: "no API key"}[s.Verdict]
 	if s.Error != nil {
 		n.State = "unavailable"
 	}
-	n.Source = map[string]string{"api": "OpenRouter API", SourceTurns: "OpenCode calls", SourcePlanUsage: "Alibaba CLI"}[s.Source]
+	n.Source = map[string]string{"api": "OpenRouter API", SourceTurns: "OpenCode calls", SourcePlanUsage: "Alibaba CLI",
+		SourceSeatAPI: "Alibaba API"}[s.Source]
 	if last != nil && last.Outcome == "quota" {
 		switch {
 		case prev != nil && prev.LastTurn != nil && prev.LastTurn.ID == last.ID && prev.FailureCredits != nil:

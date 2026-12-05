@@ -253,6 +253,9 @@ type accountView struct {
 	// Credit is a prepaid balance (an OpenRouter seat's), from the row's
 	// _display_credit; nil for accounts without one.
 	Credit *Object
+	// Connect names a credential the desk's Connect dialog can add to show
+	// more of this account (from _display_connect); "" for none.
+	Connect string
 }
 
 func (a accountView) object() *Object {
@@ -285,6 +288,9 @@ func (a accountView) object() *Object {
 	o.Set("notes", notes)
 	if a.Credit != nil {
 		o.Set("credit", a.Credit)
+	}
+	if a.Connect != "" {
+		o.Set("connect", a.Connect)
 	}
 	return o
 }
@@ -451,6 +457,9 @@ func accountModel(account *Object, now float64) accountView {
 	}
 	if c := asObject(account.Get("_display_credit")); c != nil {
 		view.Credit = c
+	}
+	if c, ok := account.Get("_display_connect").(string); ok {
+		view.Connect = Clean(c)
 	}
 	if v, ok := signed.(bool); ok && !v {
 		if !account.Has("account") {

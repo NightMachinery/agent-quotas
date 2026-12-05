@@ -132,6 +132,21 @@ type OpenCode struct {
 	// international), an Alibaba Token Plan seat reads its quota with
 	// "bl usage token-plan --output json". "-" never runs it.
 	BlBinary string `json:"bl_binary,omitempty"`
+	// AlibabaAccessKeyIDKeychain and AlibabaAccessKeySecretKeychain are the
+	// Keychain services holding a RAM user's AccessKey; with one, an Alibaba
+	// Token Plan seat reads its exact Credits from Model Studio's
+	// GetSubscriptionSeatDetails. $ALIBABA_CLOUD_ACCESS_KEY_ID and
+	// $ALIBABA_CLOUD_ACCESS_KEY_SECRET are read first. "" means
+	// "agent-quotas.alibaba-access-key-id" and
+	// "agent-quotas.alibaba-access-key-secret"; "-" reads no Keychain.
+	AlibabaAccessKeyIDKeychain     string `json:"alibaba_access_key_id_keychain,omitempty"`
+	AlibabaAccessKeySecretKeychain string `json:"alibaba_access_key_secret_keychain,omitempty"`
+	// AlibabaEndpoint is Model Studio's OpenAPI endpoint; "" means the
+	// international one, https://modelstudio.ap-southeast-1.aliyuncs.com.
+	AlibabaEndpoint string `json:"alibaba_endpoint,omitempty"`
+	// AlibabaSeatID picks the seat to show when the account has several;
+	// "" shows the first active seat with a Credits cycle.
+	AlibabaSeatID string `json:"alibaba_seat_id,omitempty"`
 	// MinIntervalS is the least time between two reads of one seat.
 	MinIntervalS int `json:"min_interval_s,omitempty"`
 	// LookbackDays bounds how far back OpenCode's turns are read.
@@ -382,6 +397,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.OpenCode.OpenRouterManagementKeychain == "" {
 		c.OpenCode.OpenRouterManagementKeychain = "agent-quotas.openrouter-management"
+	}
+	if c.OpenCode.AlibabaAccessKeyIDKeychain == "" {
+		c.OpenCode.AlibabaAccessKeyIDKeychain = "agent-quotas.alibaba-access-key-id"
+	}
+	if c.OpenCode.AlibabaAccessKeySecretKeychain == "" {
+		c.OpenCode.AlibabaAccessKeySecretKeychain = "agent-quotas.alibaba-access-key-secret"
 	}
 	if c.OpenCode.BlBinary == "" {
 		c.OpenCode.BlBinary = "bl"
