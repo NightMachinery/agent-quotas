@@ -38,6 +38,84 @@ type SpendDocument struct {
 	Error         string              `json:"error,omitempty"`
 	Rows          []opencode.SpendRow `json:"rows"`
 	Seats         []SpendSeat         `json:"seats"`
+	// Sources says where each provider's rows come from.
+	Sources []SpendSource `json:"sources"`
+}
+
+// SpendSource is where one provider's rows come from: "opencode-db" (calls
+// made through OpenCode on this machine, local days) or
+// "openrouter-activity" (the whole OpenRouter account, UTC days, From to
+// Through; later days from OpenCode's records).
+type SpendSource struct {
+	Provider string `json:"provider"`
+	Source   string `json:"source"`
+	From     string `json:"from,omitempty"`
+	Through  string `json:"through,omitempty"`
+	// Note says why the account-wide history is not used, when it is not.
+	Note string `json:"note,omitempty"`
+}
+
+// activityCache keeps OpenRouter's activity for 15 minutes: it changes once
+// a day.
+var activityCache struct {
+	sync.Mutex
+	at   time.Time
+	acts []opencode.ORActivity
+	err  error
+	none bool // no management key stored
+}
+
+func openRouterActivity(ctx context.Context, cfg *config.Config, now time.Time) (acts []opencode.ORActivity, none bool, err error) {
+	activityCache.Lock()
+	defer activityCache.Unlock()
+	if !activityCache.at.IsZero() && now.Sub(activityCache.at) < 15*time.Minute {
+		return activityCache.acts, activityCache.none, activityCache.err
+	}
+	key, kerr := opencode.ManagementKey(ctx, cfg, procx.Exec{})
+	switch {
+	case kerr != nil:
+		acts, none, err = nil, false, kerr
+	case key == "":
+		acts, none, err = nil, true, nil
+	default:
+		api := opencode.OpenRouter{HTTP: &http.Client{Timeout: time.Duration(cfg.OpenCode.TimeoutS) * time.Second}}
+		acts, err = api.Activity(ctx, key)
+	}
+	activityCache.at, activityCache.acts, activityCache.none, activityCache.err = now, acts, none, err
+	return acts, none, err
+}
+
+// mergeActivity replaces the OpenRouter provider's rows on the completed UTC
+// days that activity covers with the whole account's, keeping OpenCode's
+// rows for later days (today) and for days before its window.
+func mergeActivity(doc *SpendDocument, provider string, acts []opencode.ORActivity, now time.Time) {
+	today := now.UTC().Format("2006-01-02")
+	from := now.UTC().AddDate(0, 0, -opencode.ActivityDays).Format("2006-01-02")
+	through := now.UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	kept := doc.Rows[:0:0]
+	for _, r := range doc.Rows {
+		if r.Provider == provider && r.Date >= from && r.Date < today {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	start := max(from, doc.Since)
+	doc.Rows = append(kept, opencode.ActivityRows(acts, provider, start)...)
+	sort.SliceStable(doc.Rows, func(i, j int) bool {
+		a, b := doc.Rows[i], doc.Rows[j]
+		if a.Date != b.Date {
+			return a.Date < b.Date
+		}
+		if a.Provider != b.Provider {
+			return a.Provider < b.Provider
+		}
+		return a.Model < b.Model
+	})
+	for i := range doc.Sources {
+		if doc.Sources[i].Provider == provider {
+			doc.Sources[i] = SpendSource{Provider: provider, Source: "openrouter-activity", From: start, Through: through}
+		}
+	}
 }
 
 const maxSpendDays = 120
@@ -67,11 +145,35 @@ func buildSpend(ctx context.Context, cfg *config.Config, days int, snaps []model
 	} else if rows != nil {
 		doc.Rows = rows
 	}
-	for _, s := range snaps {
-		if s.Provider != model.OpenCode {
-			continue
+	doc.Seats = buildSpendSeats(snaps)
+	provs, _ := opencode.Discover(cfg)
+	doc.Sources = []SpendSource{}
+	var openRouter string
+	for _, p := range provs {
+		doc.Sources = append(doc.Sources, SpendSource{Provider: p.ID, Source: "opencode-db"})
+		if p.Kind == opencode.KindOpenRouter && openRouter == "" {
+			openRouter = p.ID
 		}
-		doc.Seats = append(doc.Seats, SpendSeat{ID: s.ID, Name: s.Name, Label: s.Label, Verdict: s.Verdict, Credit: s.Credit})
+	}
+	if openRouter == "" {
+		return doc
+	}
+	acts, none, aerr := openRouterActivity(ctx, cfg, now)
+	note := ""
+	switch {
+	case none:
+		note = "no OpenRouter management key stored: calls through OpenCode only"
+	case aerr != nil:
+		note = "OpenRouter activity unreadable: " + aerr.Error()
+	default:
+		mergeActivity(&doc, openRouter, acts, now)
+	}
+	if note != "" {
+		for i := range doc.Sources {
+			if doc.Sources[i].Provider == openRouter {
+				doc.Sources[i].Note = note
+			}
+		}
 	}
 	return doc
 }
@@ -183,6 +285,14 @@ func writeSpend(doc SpendDocument) {
 		return keys[i].provider < keys[j].provider
 	})
 	fmt.Printf("OpenCode spend since %s (%s), from OpenCode's database\n", doc.Since, doc.Timezone)
+	for _, src := range doc.Sources {
+		switch {
+		case src.Source == "openrouter-activity":
+			fmt.Printf("  %s: the whole account from OpenRouter's activity, UTC days %s to %s\n", src.Provider, src.From, src.Through)
+		case src.Note != "":
+			fmt.Printf("  %s: %s\n", src.Provider, src.Note)
+		}
+	}
 	if doc.Error != "" {
 		fmt.Printf("  error: %s\n", doc.Error)
 	}

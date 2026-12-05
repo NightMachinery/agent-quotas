@@ -121,6 +121,12 @@ type OpenCode struct {
 	// ${XDG_DATA_HOME:-~/.local/share}/opencode.
 	DataDir   string             `json:"data_dir,omitempty"`
 	Providers []OpenCodeProvider `json:"providers,omitempty"`
+	// OpenRouterManagementKeychain is the macOS Keychain service (a generic
+	// password) holding an OpenRouter management key; with one, the spend
+	// history covers the whole OpenRouter account (GET /api/v1/activity).
+	// $OPENROUTER_MANAGEMENT_KEY is read first. "" means
+	// "agent-quotas.openrouter-management"; "-" reads no Keychain.
+	OpenRouterManagementKeychain string `json:"openrouter_management_keychain,omitempty"`
 	// MinIntervalS is the least time between two reads of one seat.
 	MinIntervalS int `json:"min_interval_s,omitempty"`
 	// LookbackDays bounds how far back OpenCode's turns are read.
@@ -368,6 +374,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.OpenCode.MinIntervalS == 0 {
 		c.OpenCode.MinIntervalS = 300
+	}
+	if c.OpenCode.OpenRouterManagementKeychain == "" {
+		c.OpenCode.OpenRouterManagementKeychain = "agent-quotas.openrouter-management"
 	}
 	if c.OpenCode.LookbackDays == 0 {
 		c.OpenCode.LookbackDays = 40

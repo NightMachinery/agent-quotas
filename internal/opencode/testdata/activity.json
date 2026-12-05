@@ -1,0 +1,5 @@
+{"data":[
+ {"date":"2026-12-03","model":"z-ai/glm-5.4","model_permaslug":"z-ai/glm-5.4-20261101","endpoint_id":"00000000-0000-0000-0000-000000000001","provider_name":"Example","usage":1.25,"byok_usage_inference":0,"requests":10,"prompt_tokens":1000,"completion_tokens":300,"reasoning_tokens":100,"cached_tokens":400},
+ {"date":"2026-12-03","model":"z-ai/glm-5.4","model_permaslug":"z-ai/glm-5.4-20261101","endpoint_id":"00000000-0000-0000-0000-000000000002","provider_name":"Other Host","usage":0.75,"byok_usage_inference":0,"requests":5,"prompt_tokens":500,"completion_tokens":100,"reasoning_tokens":0,"cached_tokens":0},
+ {"date":"2026-12-04","model":"example/other-model","model_permaslug":"example/other-model","endpoint_id":"00000000-0000-0000-0000-000000000003","provider_name":"Example","usage":0.5,"byok_usage_inference":0,"requests":2,"prompt_tokens":200,"completion_tokens":50,"reasoning_tokens":0,"cached_tokens":0}
+]}

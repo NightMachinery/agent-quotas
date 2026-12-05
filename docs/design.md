@@ -120,6 +120,7 @@ JSON, every key optional:
       {"id": "alibaba-model-studio", "monthly_reset": "2026-11-17T08:00:00Z",
        "probe": true, "probe_model": ""}
     ],
+    "openrouter_management_keychain": "agent-quotas.openrouter-management",
     "discover": true,
     "config_dir": "", "data_dir": "",
     "min_interval_s": 300, "lookback_days": 40, "sqlite3_binary": "sqlite3"
@@ -416,8 +417,21 @@ Read endpoints:
   what OpenCode recorded per call: for OpenRouter the cost the API reported
   (it matches the key's `usage_daily`), 0 for a flat-rate plan, whose tokens
   are then the measure. Calls made outside OpenCode on this machine are not
-  in it; the seats' `credit.spent_*` are account-wide. OpenRouter's own
-  per-day history (`/api/v1/activity`) needs a management key.
+  in it; the seats' `credit.spent_*` are account-wide. `sources: [{provider,
+  source, from?, through?, note?}]` says where each provider's rows come
+  from: `opencode-db`, or `openrouter-activity` when an OpenRouter management
+  key is stored. Then OpenRouter's rows on the completed UTC days that
+  `GET /api/v1/activity` covers (the last 30, `from` to `through`) are the
+  whole account's, per model (its endpoints summed; `prompt_tokens` less
+  `cached_tokens` as input, `completion_tokens` less `reasoning_tokens` as
+  output); today and older days still come from OpenCode's records. The
+  activity is cached 15 minutes; a failure to read it leaves OpenCode's rows
+  and says why in `note`. The key is `$OPENROUTER_MANAGEMENT_KEY`, else the
+  macOS Keychain generic password named by
+  `opencode.openrouter_management_keychain` (default
+  `agent-quotas.openrouter-management`; `-` reads none), read at each
+  fetch and never logged. The daemon runs under launchd, which does not
+  pass the shell's environment, so on a Mac the Keychain is the place.
 
 Acting endpoints:
 

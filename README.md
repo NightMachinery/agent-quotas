@@ -31,6 +31,18 @@ deus agent-quotas status claude:work   # deusvult=y: force a fresh read of that 
 
 `agent-quotas spend` sums what OpenCode's calls cost per day, provider and
 model (from OpenCode's own database; `--json` for the dashboard's plots).
+With an OpenRouter management key (create one at
+openrouter.ai/settings/management-keys) in the Keychain, OpenRouter's part
+covers the whole account:
+
+```sh
+security add-generic-password -s agent-quotas.openrouter-management -a "$USER" -w
+```
+
+(`-w` last, with no value, prompts for the key, so it stays out of shell
+history.) A blocked plan with no usage API, such as Alibaba's Token Plan, is
+probed with a one-token request now and then until its quota is back; see
+[docs/design.md](docs/design.md), "OpenCode seats".
 
 `agent-quotas status --json` is the versioned document other programs should
 read. The old reports keep their shapes as subcommands, so a caller can switch
