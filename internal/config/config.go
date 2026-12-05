@@ -127,6 +127,11 @@ type OpenCode struct {
 	// $OPENROUTER_MANAGEMENT_KEY is read first. "" means
 	// "agent-quotas.openrouter-management"; "-" reads no Keychain.
 	OpenRouterManagementKeychain string `json:"openrouter_management_keychain,omitempty"`
+	// BlBinary is Alibaba's Model Studio CLI (npm bailian-cli). When it is
+	// installed and signed in (bl auth login --oauth --console-site
+	// international), an Alibaba Token Plan seat reads its quota with
+	// "bl usage token-plan --output json". "-" never runs it.
+	BlBinary string `json:"bl_binary,omitempty"`
 	// MinIntervalS is the least time between two reads of one seat.
 	MinIntervalS int `json:"min_interval_s,omitempty"`
 	// LookbackDays bounds how far back OpenCode's turns are read.
@@ -377,6 +382,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.OpenCode.OpenRouterManagementKeychain == "" {
 		c.OpenCode.OpenRouterManagementKeychain = "agent-quotas.openrouter-management"
+	}
+	if c.OpenCode.BlBinary == "" {
+		c.OpenCode.BlBinary = "bl"
 	}
 	if c.OpenCode.LookbackDays == 0 {
 		c.OpenCode.LookbackDays = 40

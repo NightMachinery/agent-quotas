@@ -121,6 +121,7 @@ JSON, every key optional:
        "probe": true, "probe_model": ""}
     ],
     "openrouter_management_keychain": "agent-quotas.openrouter-management",
+    "bl_binary": "bl",
     "discover": true,
     "config_dir": "", "data_dir": "",
     "min_interval_s": 300, "lookback_days": 40, "sqlite3_binary": "sqlite3"
@@ -288,6 +289,26 @@ base URL, `turns` otherwise):
   the seat is presumed `usable` (with a warning note). Otherwise it stays
   `blocked` until a probe (below) or a later turn succeeds. No turn at all
   is `unknown`: numbers are never invented.
+
+**Alibaba Token Plan usage.** The plan's quota is shown to a console login,
+never to its `sk-sp-` key, and Alibaba documents no OpenAPI for the Personal
+edition (the Team edition has `GetSubscriptionSeatDetails`, ModelStudio
+2026-02-10, which needs a RAM AccessKey; not used here). Alibaba's own CLI,
+`bl` (npm `bailian-cli`), has a documented command for it,
+`bl usage token-plan --output json`
+([docs](https://www.alibabacloud.com/help/en/model-studio/cli/usage-quota)),
+which prints, per quota window, `per<N><Hour|Day|Week|Month>Percentage`
+(the used share, 0 to 1) and `...ResetTime` (Unix ms), plus `hasQuotaData`.
+For a seat whose base URL is a `token-plan.*.aliyuncs.com` host, when
+`bl_binary` is on the daemon's PATH, each read runs it: its windows become
+the seat's (`Token Plan monthly`, with the reset), and they decide the
+verdict (blocked while one is used up, until its reset), outranking the turns
+and making probes unnecessary. If `bl` is missing, the seat is read from the
+turns as below; if it fails (not signed in), likewise, with a warning note.
+`bl` reads the plan of whoever signed it in on that machine
+(`bl auth login --oauth --console-site international`, which renews itself).
+The figures are percentages: `bl` gives no Credit counts, and Alibaba
+publishes no per-model Credit prices, so none are estimated.
 
 **Probes.** While a `turns` seat is blocked by a quota failure, and only
 then, agent-quotas asks it one minimal question to learn whether its quota

@@ -40,9 +40,17 @@ security add-generic-password -s agent-quotas.openrouter-management -a "$USER" -
 ```
 
 (`-w` last, with no value, prompts for the key, so it stays out of shell
-history.) A blocked plan with no usage API, such as Alibaba's Token Plan, is
-probed with a one-token request now and then until its quota is back; see
-[docs/design.md](docs/design.md), "OpenCode seats".
+history.) An Alibaba Token Plan shows its real monthly usage and reset when
+Alibaba's CLI is installed and signed in on the machine:
+
+```sh
+npm install -g bailian-cli
+bl auth login --oauth --console-site international
+```
+
+Without it, a blocked plan is probed with a one-token request now and then
+until its quota is back; see [docs/design.md](docs/design.md), "OpenCode
+seats".
 
 `agent-quotas status --json` is the versioned document other programs should
 read. The old reports keep their shapes as subcommands, so a caller can switch

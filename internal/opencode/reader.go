@@ -29,6 +29,8 @@ type Reader struct {
 	discover func() ([]Provider, error)
 	// openRouterURL overrides OpenRouter's API base (tests).
 	openRouterURL string
+	// lookPathFn finds a binary (tests replace it).
+	lookPathFn func(string) (string, error)
 	// logf logs what the user may need to see later (a probe's error).
 	logf func(format string, args ...any)
 
@@ -170,6 +172,27 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info, Text: "no OpenCode turns on this machine yet"})
 			} else {
 				return model.Snapshot{}, terr
+			}
+		}
+		if IsTokenPlan(p) {
+			windows, ok, err := r.readPlanUsage(ctx)
+			switch {
+			case ok:
+				// The plan's own reading: no need to guess from turns or probe.
+				applyPlanUsage(&snap, windows)
+				if last != nil && last.Outcome == "ok" {
+					snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+						Text: "Last call OK " + when(time.Unix(int64(last.At), 0), now)})
+				}
+			case err == nil:
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+					Text: "Alibaba's CLI returned no usage for this plan"})
+			case !errors.Is(err, errNoBl):
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
+					Text: "Plan usage unreadable (" + err.Error() + "); judging by OpenCode's calls"})
+			}
+			if ok {
+				break
 			}
 		}
 		probe = r.readTurns(ctx, p, &snap, last, prev, now)
@@ -441,7 +464,7 @@ func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *Pr
 	if s.Error != nil {
 		n.State = "unavailable"
 	}
-	n.Source = map[string]string{"api": "OpenRouter API", SourceTurns: "OpenCode calls"}[s.Source]
+	n.Source = map[string]string{"api": "OpenRouter API", SourceTurns: "OpenCode calls", SourcePlanUsage: "Alibaba CLI"}[s.Source]
 	if last != nil && last.Outcome == "quota" {
 		switch {
 		case prev != nil && prev.LastTurn != nil && prev.LastTurn.ID == last.ID && prev.FailureCredits != nil:
