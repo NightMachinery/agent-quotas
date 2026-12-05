@@ -31,6 +31,9 @@ type SpendSeat struct {
 	// Credentials names the optional keys that show more of this seat
 	// (GET /v1/credentials), present or not.
 	Credentials []string `json:"credentials,omitempty"`
+	// Notice says why a connected key shows nothing more (an AccessKey on
+	// an account with no Token Plan Team seat).
+	Notice string `json:"notice,omitempty"`
 }
 
 // SpendQuota is a seat's plan quota as its tile shows it.
@@ -240,7 +243,7 @@ func buildSpendSeats(snaps []model.Snapshot) []SpendSeat {
 		seat := SpendSeat{ID: s.ID, Name: s.Name, Label: s.Label, Verdict: s.Verdict, Credit: s.Credit}
 		var n opencode.Native
 		if json.Unmarshal(s.Native, &n) == nil {
-			seat.Credentials = n.Credentials
+			seat.Credentials, seat.Notice = n.Credentials, n.SeatNotice
 		}
 		for _, w := range s.Windows {
 			if !strings.HasPrefix(w.Key, "plan-") || w.UsedPercent == nil {

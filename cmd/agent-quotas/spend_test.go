@@ -74,8 +74,14 @@ func TestSpendSeatQuotaAndCredentials(t *testing.T) {
 		Windows: []model.Window{{Key: "plan-credits", Label: "Token Plan monthly Credits", UsedPercent: &used, ResetsAt: &reset}},
 		Notes:   []model.Note{{Text: "60 of 100 Credits used; renews on Tue 1 Dec 08:00"}},
 		Native:  []byte(`{"credentials":["alibaba-accesskey"]}`)},
+		{ID: "opencode:personal", Provider: model.OpenCode, Name: "personal", Label: "Token Plan", Verdict: model.Usable,
+			Native: []byte(`{"credentials":["alibaba-accesskey"],"_seat_notice":"no Team seat"}`)},
 		{ID: "claude:work", Provider: model.Claude}}
 	seats := buildSpendSeats(snaps)
+	if len(seats) != 2 || seats[1].Notice != "no Team seat" || seats[1].Quota != nil || seats[0].Notice != "" {
+		t.Fatalf("notice: %+v", seats)
+	}
+	seats = seats[:1]
 	if len(seats) != 1 || seats[0].Quota == nil || seats[0].Quota.UsedPercent != 60 ||
 		seats[0].Quota.Text != "60 of 100 Credits used; renews on Tue 1 Dec 08:00" ||
 		len(seats[0].Credentials) != 1 || seats[0].Credentials[0] != "alibaba-accesskey" {

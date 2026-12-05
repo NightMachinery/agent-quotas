@@ -127,6 +127,9 @@ type Native struct {
 	// Credentials names every credential that shows more of this seat,
 	// present or not: the dashboard puts a Connect button on its tile.
 	Credentials []string `json:"credentials,omitempty"`
+	// SeatNotice says why a connected AccessKey gives no exact Credits (no
+	// Team seat, or Alibaba's refusal), for the Spend page's tile.
+	SeatNotice string `json:"_seat_notice,omitempty"`
 }
 
 // ConnectOpenRouter is the credential that widens an OpenRouter seat's
@@ -177,6 +180,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 
 	var probe *ProbeState
 	var connect string // a credential that would show more
+	var seatNotice string
 	switch p.Kind {
 	case KindOpenRouter:
 		if err := r.readOpenRouter(ctx, p, &snap, last, prev, now); err != nil {
@@ -203,11 +207,11 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 			case errors.Is(serr, errNoAccessKey):
 				connect = ConnectAlibaba
 			case errors.Is(serr, errNoSeat):
-				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-					Text: "The AccessKey works, but Alibaba lists no Token Plan Team seat: a Personal plan's Credits have no AccessKey API (sign in the bl CLI for the console's usage percentage)"})
+				seatNotice = "The AccessKey works, but Alibaba lists no Token Plan Team seat: a Personal plan's Credits have no AccessKey API (sign in the bl CLI for the console's usage percentage)"
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info, Text: seatNotice})
 			default:
-				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
-					Text: "Exact Credits unreadable (" + clipText(serr.Error()) + ")"})
+				seatNotice = "Exact Credits unreadable (" + clipText(serr.Error()) + ")"
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning, Text: seatNotice})
 			}
 			if serr == nil {
 				if last != nil && last.Outcome == "ok" {
@@ -238,7 +242,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		}
 		probe = r.readTurns(ctx, p, &snap, last, prev, now)
 	}
-	snap.Native = nativeRow(p, snap, last, prev, probe, connect)
+	snap.Native = nativeRow(p, snap, last, prev, probe, connect, seatNotice)
 	return snap, nil
 }
 
@@ -492,9 +496,9 @@ func shortMessage(t Turn) string {
 	return msg
 }
 
-func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState, connect string) json.RawMessage {
+func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState, connect, seatNotice string) json.RawMessage {
 	n := Native{Account: p.ID, Label: p.Label, DisplayName: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
-		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe, Connect: connect}
+		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe, Connect: connect, SeatNotice: seatNotice}
 	switch {
 	case p.Kind == KindOpenRouter:
 		n.Credentials = []string{ConnectOpenRouter}
