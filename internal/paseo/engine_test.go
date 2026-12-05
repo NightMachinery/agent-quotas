@@ -75,6 +75,11 @@ func (f *fakeQuotas) Agy(_ context.Context, account, model string) (bool, error)
 	return f.usable, f.err
 }
 
+func (f *fakeQuotas) OpenCode(_ context.Context, model string) (bool, error) {
+	f.calls = append(f.calls, quotaCall{"opencode", model, ""})
+	return f.usable, f.err
+}
+
 type harness struct {
 	t        *testing.T
 	root     string

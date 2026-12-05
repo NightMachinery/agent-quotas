@@ -21,6 +21,9 @@ const (
 	Claude = "claude"
 	Codex  = "codex"
 	Agy    = "agy"
+	// OpenCode seats are OpenCode providers: opencode:openrouter,
+	// opencode:alibaba-model-studio, ...
+	OpenCode = "opencode"
 )
 
 // Verdict values.
@@ -67,6 +70,18 @@ type Window struct {
 	CapturedAt *float64 `json:"captured_at,omitempty"`
 }
 
+// Credit is a prepaid balance (OpenRouter credits), in Currency.
+type Credit struct {
+	Currency  string  `json:"currency"`
+	Total     float64 `json:"total"`
+	Used      float64 `json:"used"`
+	Remaining float64 `json:"remaining"`
+	// Spend over the provider's own calendar windows (UTC), where known.
+	SpentToday *float64 `json:"spent_today,omitempty"`
+	SpentWeek  *float64 `json:"spent_week,omitempty"`
+	SpentMonth *float64 `json:"spent_month,omitempty"`
+}
+
 // PollInfo is the poller's bookkeeping for one account.
 type PollInfo struct {
 	LastAttemptAt       *float64 `json:"last_attempt_at"`
@@ -80,25 +95,27 @@ type PollInfo struct {
 
 // Snapshot is the latest reading of one account.
 type Snapshot struct {
-	ID             string          `json:"id"`
-	Provider       string          `json:"provider"`
-	Name           string          `json:"name"`
-	Label          string          `json:"label"`
-	Verdict        string          `json:"verdict"`
-	BlockedReasons []string        `json:"blocked_reasons"`
-	BlockedUntil   *float64        `json:"blocked_until"`
-	Plan           *string         `json:"plan"`
-	Email          *string         `json:"email"`
-	Active         *bool           `json:"active"`
-	Windows        []Window        `json:"windows"`
-	Notes          []Note          `json:"notes"`
-	FetchedAt      *float64        `json:"fetched_at"`
-	Source         string          `json:"source"`
-	Stale          bool            `json:"stale"`
-	StaleReason    *string         `json:"stale_reason"`
-	Error          *string         `json:"error"`
-	Native         json.RawMessage `json:"native,omitempty"`
-	Poll           PollInfo        `json:"poll"`
+	ID             string   `json:"id"`
+	Provider       string   `json:"provider"`
+	Name           string   `json:"name"`
+	Label          string   `json:"label"`
+	Verdict        string   `json:"verdict"`
+	BlockedReasons []string `json:"blocked_reasons"`
+	BlockedUntil   *float64 `json:"blocked_until"`
+	Plan           *string  `json:"plan"`
+	Email          *string  `json:"email"`
+	Active         *bool    `json:"active"`
+	Windows        []Window `json:"windows"`
+	// Credit is the remaining prepaid balance, for seats that have one.
+	Credit      *Credit         `json:"credit,omitempty"`
+	Notes       []Note          `json:"notes"`
+	FetchedAt   *float64        `json:"fetched_at"`
+	Source      string          `json:"source"`
+	Stale       bool            `json:"stale"`
+	StaleReason *string         `json:"stale_reason"`
+	Error       *string         `json:"error"`
+	Native      json.RawMessage `json:"native,omitempty"`
+	Poll        PollInfo        `json:"poll"`
 }
 
 // Document is the answer to a read of several accounts.
@@ -141,6 +158,10 @@ type ReadOptions struct {
 	Force bool
 	// Now overrides the clock in tests.
 	Now func() time.Time
+	// Previous is the account's last reading, when there is one, for
+	// readers whose verdict depends on what they saw before (OpenCode: the
+	// credits a quota failure was first seen at).
+	Previous *Snapshot
 }
 
 // Clock returns the read's clock.

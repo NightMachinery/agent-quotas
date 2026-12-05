@@ -16,6 +16,7 @@ import (
 	"github.com/NightMachinery/agent-quotas/internal/codex"
 	"github.com/NightMachinery/agent-quotas/internal/config"
 	"github.com/NightMachinery/agent-quotas/internal/model"
+	"github.com/NightMachinery/agent-quotas/internal/opencode"
 	"github.com/NightMachinery/agent-quotas/internal/procx"
 	"github.com/NightMachinery/agent-quotas/internal/render"
 )
@@ -26,6 +27,7 @@ func buildReaders(cfg *config.Config) []model.Reader {
 		claude.NewReader(cfg, procx.Exec{}, &http.Client{}),
 		codex.NewReader(cfg, procx.Exec{}),
 		agy.NewReader(cfg, procx.Exec{}),
+		opencode.NewReader(cfg, procx.Exec{}, &http.Client{Timeout: time.Duration(cfg.OpenCode.TimeoutS) * time.Second}),
 	}
 }
 

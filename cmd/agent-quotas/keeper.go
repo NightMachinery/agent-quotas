@@ -16,6 +16,7 @@ import (
 	"github.com/NightMachinery/agent-quotas/internal/daemon"
 	"github.com/NightMachinery/agent-quotas/internal/keeper"
 	"github.com/NightMachinery/agent-quotas/internal/model"
+	"github.com/NightMachinery/agent-quotas/internal/opencode"
 	"github.com/NightMachinery/agent-quotas/internal/paseo"
 )
 
@@ -57,6 +58,12 @@ func (s keeperSeats) Seat(ctx context.Context, id paseo.Identity, modelID string
 			seat.AvailableAt = &resetAt
 		}
 		return seat, nil
+	case paseo.AgentOpenCode:
+		a, ok := opencode.SeatOf(modelID)
+		if !ok {
+			return keeper.Seat{Verdict: model.Unknown}, nil
+		}
+		account = a
 	default:
 		return keeper.Seat{}, fmt.Errorf("no seat for agent kind %q", id.Agent)
 	}

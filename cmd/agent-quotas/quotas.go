@@ -9,6 +9,7 @@ import (
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
 	"github.com/NightMachinery/agent-quotas/internal/model"
+	"github.com/NightMachinery/agent-quotas/internal/opencode"
 )
 
 // snapshotFunc returns an account's snapshot, refreshed first when the
@@ -66,6 +67,20 @@ func (q quotaAdapter) Agy(ctx context.Context, account, modelID string) (bool, e
 		return false, err
 	}
 	return agyUsableFor(s, modelID)
+}
+
+// OpenCode implements paseo.Quotas: the seat of the model's provider
+// prefix (opencode:openrouter for openrouter/z-ai/glm-5.4).
+func (q quotaAdapter) OpenCode(ctx context.Context, modelID string) (bool, error) {
+	id, ok := opencode.SeatOf(modelID)
+	if !ok {
+		return false, fmt.Errorf("OpenCode model %q has no provider prefix", modelID)
+	}
+	s, err := q.get(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return opencode.UsableFor(s)
 }
 
 // codexAccount maps a CODEX_HOME to the account id of its active auth.

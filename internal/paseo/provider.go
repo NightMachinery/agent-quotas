@@ -94,6 +94,11 @@ func (e *Engine) providerConfig(home string, provider any) (Identity, error) {
 		}
 		entry, isObj := provs.Object(name)
 		if !ok || seen[name] || !isObj {
+			if id, isOC, err := e.openCodeIdentity(home, provider); err != nil {
+				return Identity{}, err
+			} else if isOC {
+				return id, nil
+			}
 			if account, isAgy, err := agyAccount(home, provider); err == nil && isAgy {
 				return e.agyIdentity(home, provider, account)
 			}

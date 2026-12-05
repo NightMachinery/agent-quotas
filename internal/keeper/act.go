@@ -577,8 +577,8 @@ func (k *Keeper) applyDefault(ctx context.Context, home string, list []*paseo.Ob
 		return
 	}
 	wantsCache := func(o *obs) bool {
-		if policy == PolicyWarm && o.ident.Agent == paseo.AgentAgy {
-			return false // refused for agy (agyWarmRefusal)
+		if policy == PolicyWarm && (o.ident.Agent == paseo.AgentAgy || o.ident.Agent == paseo.AgentOpenCode) {
+			return false // refused for agy and OpenCode (agyWarmRefusal, openCodeWarmRefusal)
 		}
 		return cacheDefault && (o.cache == nil || o.cache.SetAt <= 0)
 	}

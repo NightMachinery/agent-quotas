@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ClaudeProfile is one Claude Code seat.
@@ -76,6 +77,52 @@ type Agy struct {
 	TimeoutS      int    `json:"timeout_s,omitempty"`
 	Binary        string `json:"agy_binary,omitempty"`
 }
+
+// OpenCodeProvider configures one OpenCode provider as a seat. Discovered
+// providers need no entry; an entry overrides a discovered one with the same
+// id, or adds a provider discovery cannot see.
+type OpenCodeProvider struct {
+	// ID is the OpenCode provider id, the prefix of its models
+	// ("openrouter" in "openrouter/z-ai/glm-5.4"). The account is
+	// opencode:<id>.
+	ID    string `json:"id"`
+	Label string `json:"label,omitempty"`
+	// Kind is how the seat is read: "openrouter" (the OpenRouter key and
+	// credits API) or "turns" (only the outcomes of OpenCode's own turns).
+	// Empty means openrouter for a provider whose id or base URL is
+	// OpenRouter's, else turns.
+	Kind string `json:"kind,omitempty"`
+	// MonthlyReset is any past instant (RFC 3339) at which the plan's quota
+	// resets, repeated monthly: the subscription's start for a plan that
+	// resets on its anniversary. A seat blocked by a quota failure is
+	// presumed usable again at the next such instant after the failure.
+	MonthlyReset string `json:"monthly_reset,omitempty"`
+	// Disabled drops a discovered provider.
+	Disabled bool `json:"disabled,omitempty"`
+}
+
+// OpenCode configures the OpenCode reader: one seat per OpenCode provider.
+type OpenCode struct {
+	// Discover lists the providers in OpenCode's config and auth.json;
+	// nil means true.
+	Discover *bool `json:"discover,omitempty"`
+	// ConfigDir holds opencode.json(c); "" means
+	// ${XDG_CONFIG_HOME:-~/.config}/opencode.
+	ConfigDir string `json:"config_dir,omitempty"`
+	// DataDir holds auth.json and opencode.db; "" means
+	// ${XDG_DATA_HOME:-~/.local/share}/opencode.
+	DataDir   string             `json:"data_dir,omitempty"`
+	Providers []OpenCodeProvider `json:"providers,omitempty"`
+	// MinIntervalS is the least time between two reads of one seat.
+	MinIntervalS int `json:"min_interval_s,omitempty"`
+	// LookbackDays bounds how far back OpenCode's turns are read.
+	LookbackDays int    `json:"lookback_days,omitempty"`
+	TimeoutS     int    `json:"timeout_s,omitempty"`
+	Sqlite3      string `json:"sqlite3_binary,omitempty"`
+}
+
+// DiscoverEnabled reports whether OpenCode's own files are searched.
+func (o OpenCode) DiscoverEnabled() bool { return o.Discover == nil || *o.Discover }
 
 // Poll configures scheduling shared by all pollers.
 type Poll struct {
@@ -155,11 +202,14 @@ type Config struct {
 	Claude Claude `json:"claude"`
 	Codex  Codex  `json:"codex"`
 	Agy    Agy    `json:"agy"`
-	Poll   Poll   `json:"poll"`
-	Paseo  Paseo  `json:"paseo"`
-	Native Native `json:"native"`
-	Keeper Keeper `json:"keeper"`
-	Notify Notify `json:"notify"`
+	// OpenCode seats: OpenRouter, Alibaba's Token Plan and any other
+	// provider OpenCode is configured with.
+	OpenCode OpenCode `json:"opencode"`
+	Poll     Poll     `json:"poll"`
+	Paseo    Paseo    `json:"paseo"`
+	Native   Native   `json:"native"`
+	Keeper   Keeper   `json:"keeper"`
+	Notify   Notify   `json:"notify"`
 	// Env is extra environment for the commands the daemon runs (PATH, ...).
 	Env map[string]string `json:"env,omitempty"`
 }
@@ -308,6 +358,18 @@ func (c *Config) applyDefaults() {
 	if c.Agy.Binary == "" {
 		c.Agy.Binary = "agy"
 	}
+	if c.OpenCode.MinIntervalS == 0 {
+		c.OpenCode.MinIntervalS = 300
+	}
+	if c.OpenCode.LookbackDays == 0 {
+		c.OpenCode.LookbackDays = 40
+	}
+	if c.OpenCode.TimeoutS == 0 {
+		c.OpenCode.TimeoutS = 20
+	}
+	if c.OpenCode.Sqlite3 == "" {
+		c.OpenCode.Sqlite3 = "sqlite3"
+	}
 	if c.Poll.ForceFloorS == 0 {
 		c.Poll.ForceFloorS = 5
 	}
@@ -414,6 +476,21 @@ func (c *Config) validate() error {
 	for _, a := range c.Agy.Accounts {
 		if err := check("agy", a.Name); err != nil {
 			return err
+		}
+	}
+	for _, p := range c.OpenCode.Providers {
+		if err := check("opencode", p.ID); err != nil {
+			return err
+		}
+		switch p.Kind {
+		case "", "openrouter", "turns":
+		default:
+			return fmt.Errorf("opencode.providers %s: kind %q is not openrouter or turns", p.ID, p.Kind)
+		}
+		if p.MonthlyReset != "" {
+			if _, err := time.Parse(time.RFC3339, p.MonthlyReset); err != nil {
+				return fmt.Errorf("opencode.providers %s: monthly_reset: %v", p.ID, err)
+			}
 		}
 	}
 	return nil

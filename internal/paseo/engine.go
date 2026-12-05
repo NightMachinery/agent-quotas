@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
+	"github.com/NightMachinery/agent-quotas/internal/procx"
 )
 
 // Quotas answers "is this seat usable now" for the engine. The daemon
@@ -38,6 +39,9 @@ type Quotas interface {
 	// Agy reports whether every quota pool that limits model on this
 	// Antigravity account has room (agy-best's rule).
 	Agy(ctx context.Context, account, model string) (bool, error)
+	// OpenCode reports the verdict of the seat the model's provider prefix
+	// names (opencode:openrouter for openrouter/z-ai/glm-5.4).
+	OpenCode(ctx context.Context, model string) (bool, error)
 }
 
 // Status strings a tick reports, identical to the Python tool's.
@@ -78,8 +82,10 @@ type Engine struct {
 	transcriptFn func(record *Object, id Identity) (string, error)
 	checkableFn  func(provider any) bool
 	agyAccountFn func(provider any) (string, bool, error)
-	activityFn   func(record *Object, id Identity) (Activity, error)
-	agyStopFn    func(record *Object, home string) (AgyStop, error)
+	// openCodeRunner runs sqlite3 on OpenCode's database; tests replace it.
+	openCodeRunner procx.Runner
+	activityFn     func(record *Object, id Identity) (Activity, error)
+	agyStopFn      func(record *Object, home string) (AgyStop, error)
 
 	agyMu sync.Mutex // the agy stop cache file
 }
@@ -333,6 +339,10 @@ func (e *Engine) failureOf(snapshot, record *Object, binding *Object, home strin
 		return e.transcript(record, id)
 	case AgentAgy:
 		return e.agyLimitFailure(record, home)
+	case AgentOpenCode:
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return e.openCodeLimitFailure(ctx, record, id)
 	}
 	return "", nil
 }
@@ -394,6 +404,8 @@ func (e *Engine) quotaFor(ctx context.Context, home string, provider any, model 
 		return e.Quotas.Codex(ctx, id.NativeHome)
 	case AgentAgy:
 		return e.Quotas.Agy(ctx, id.Profile, model)
+	case AgentOpenCode:
+		return e.Quotas.OpenCode(ctx, model)
 	}
 	return e.Quotas.Claude(ctx, id.Profile, ModelFamily(model))
 }
@@ -1014,6 +1026,11 @@ func (e *Engine) stoppedAgents(home string) ([]string, error) {
 		case AgentAgy:
 			// A timeline that cannot be read now hides only this agent.
 			failure, _ = e.agyLimitFailure(record, home)
+		case AgentOpenCode:
+			// So does a database that cannot be read now.
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			failure, _ = e.openCodeLimitFailure(ctx, record, c.id)
+			cancel()
 		}
 		if err != nil {
 			return nil, err
@@ -1081,7 +1098,7 @@ func (e *Engine) usableAgents(ctx context.Context, home string, agentIDs []strin
 			out = append(out, agentID)
 			continue
 		}
-		k := key{"seat", pyStr(provider), ModelFamily(model)}
+		k := key{"seat", pyStr(provider), seatModelKey(model)}
 		if _, done := verdicts[k]; !done {
 			usable, err := e.quotaFor(ctx, home, provider, model)
 			if err != nil {
@@ -1131,4 +1148,13 @@ func (e *Engine) Stopped(ctx context.Context, home string, usable bool, warn fun
 		warn = func(string) {}
 	}
 	return e.usableAgents(ctx, home, found, warn)
+}
+
+// seatModelKey is the part of a model that picks its seat: the provider
+// prefix of an OpenCode model ("openrouter/z-ai/glm-5.4"), else the family.
+func seatModelKey(model string) string {
+	if prefix, _, ok := strings.Cut(model, "/"); ok {
+		return prefix + "/"
+	}
+	return ModelFamily(model)
 }

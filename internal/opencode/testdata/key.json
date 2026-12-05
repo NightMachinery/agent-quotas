@@ -1,0 +1,8 @@
+{"data":{"label":"fake","limit":20,"limit_remaining":5,"limit_reset":"weekly","include_byok_in_limit":false,
+"usage":11.5,"usage_daily":1.25,"usage_weekly":3.5,"usage_monthly":7.75,"byok_usage":0,"byok_usage_daily":0,
+"byok_usage_weekly":0,"byok_usage_monthly":0,"is_free_tier":false,"is_management_key":false,"is_provisioning_key":false,
+"budgets":[{"scope":"workspace","guardrail_id":null,"budget_id":"b-fake","limit_usd":10,"spend_usd":10,"remaining_usd":0,
+"reset_interval":"daily","resets_at":"2026-12-06T00:00:00Z","include_byok":false}],"effective_budget":null,
+"free_model_daily_requests":{"used":10,"limit":50,"remaining":40},
+"rate_limit":{"requests":-1,"interval":"10s","note":"deprecated"},"creator_user_id":"user_fake","organization_id":null,
+"workspace_id":"ws_fake","allowed_data_regions":["global"]}}

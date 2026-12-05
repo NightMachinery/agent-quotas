@@ -6,7 +6,8 @@ disagree, one of them is a bug.
 ## Goal
 
 One long-running helper owns every coding-agent account's quota (Claude Code
-subscription profiles, Codex auth snapshots, Antigravity accounts) and resumes
+subscription profiles, Codex auth snapshots, Antigravity accounts, OpenCode
+providers) and resumes
 registered agent sessions when the account they are blocked on becomes usable
 again. Every reader that used to fetch quota on its own (shell reports, status
 pages, auto-continue watchers) becomes a client of this one helper.
@@ -29,8 +30,11 @@ Why one helper:
 
 - **Account**: one quota-bearing identity. Its **account id** is
   `<provider>:<name>`: `claude:default`, `claude:work`, `codex:<alias>`,
-  `agy:<account>`. Codex accounts in a second `CODEX_HOME` are named
-  `codex:<home>/<alias>`.
+  `agy:<account>`, `opencode:<provider>`. Codex accounts in a second
+  `CODEX_HOME` are named `codex:<home>/<alias>`. An OpenCode account is one
+  provider OpenCode is configured with, named by OpenCode's provider id, the
+  prefix of its models: `opencode:openrouter` serves
+  `openrouter/z-ai/glm-5.4`.
 - **Snapshot**: the latest reading of one account (normalized windows, verdict,
   provider-native detail, poll bookkeeping).
 - **Verdict**: `usable`, `blocked`, `unknown` (no reading, or the reading cannot
@@ -52,6 +56,7 @@ internal/config/         configuration file, defaults, paths
 internal/claude/         Claude usage reader (token lookup, fetch, windows, credit)
 internal/codex/          Codex reader (codex app-server JSON-RPC, rate-limit verdicts)
 internal/agy/            Antigravity reader (statusline cache, slow `agy -p /usage`)
+internal/opencode/       OpenCode seats (OpenRouter key/credits API, OpenCode's turns, spend)
 internal/daemon/         store, pollers, coalescing, transitions, socket server
 internal/client/         socket client used by every CLI subcommand
 internal/render/         human renderers: agent-status, claude-code-usage, codex-status, agy-status
@@ -110,6 +115,14 @@ JSON, every key optional:
     "stale_refresh_s": 3600,
     "agy_binary": "agy"
   },
+  "opencode": {
+    "providers": [
+      {"id": "alibaba-model-studio", "monthly_reset": "2026-11-17T08:00:00Z"}
+    ],
+    "discover": true,
+    "config_dir": "", "data_dir": "",
+    "min_interval_s": 300, "lookback_days": 40, "sqlite3_binary": "sqlite3"
+  },
   "poll": {"force_floor_s": 5, "backoff_max_s": 1800},
   "paseo": {"homes": ["~/.paseo"], "registrations_dir": "", "send_behavior": "", "default_auto_continue": false},
   "keeper": {"enabled": false, "default_policy": "off", "ttl_seconds": {"claude": 3600, "codex": 1800},
@@ -150,7 +163,7 @@ Snapshot:
 ```json
 {
   "id": "claude:work",
-  "provider": "claude",            // claude | codex | agy
+  "provider": "claude",            // claude | codex | agy | opencode
   "name": "work",
   "label": "work",                 // display name (Codex: workspace name when known)
   "verdict": "usable",             // usable | blocked | unknown | signed_out
@@ -160,9 +173,12 @@ Snapshot:
   "email": null,                   // only when the provider reports it
   "active": true,                  // Codex: this alias is the live auth.json; else null
   "windows": [Window, ...],
+  "credit": {"currency": "USD", "total": 40.0, "used": 30.0, "remaining": 10.0,
+             "spent_today": 1.25, "spent_week": 3.5, "spent_month": 7.75},
+                                   // prepaid balance; OpenRouter only, else absent
   "notes": [{"severity": "info|warning|alarm", "text": "..."}],
   "fetched_at": 1789000000.0,      // when the data was produced upstream, or null
-  "source": "api",                 // api | api-cache | config-cache | app-server | statusline | slow | snapshot-file
+  "source": "api",                 // api | api-cache | config-cache | app-server | statusline | slow | snapshot-file | opencode-turns
   "stale": false,
   "stale_reason": null,
   "error": null,                   // why the latest attempt failed; data may still be present
@@ -217,6 +233,69 @@ Verdict rules, one per provider, ported unchanged:
   as it stops blocking in the windows: only agy's own runs refresh the
   reading, so while every agent of the account waits on that pool, nothing
   else would show it come back. A missing or too-old cache gives `unknown`.
+
+- **OpenCode**: see "OpenCode seats" below. An OpenCode agent's seat is
+  the account of its model's provider prefix, read at each check, so a
+  model switch mid-session moves the agent to the other seat.
+
+## OpenCode seats
+
+Discovery (on every poll round, unless `opencode.discover` is false): the
+providers in OpenCode's config (`opencode.json`, `opencode.jsonc` or
+`config.json` in `${XDG_CONFIG_HOME:-~/.config}/opencode`; OpenCode 1 calls
+the map `provider`, OpenCode 2 `providers`) and the provider ids in its
+`auth.json` (`${XDG_DATA_HOME:-~/.local/share}/opencode`). Entries in
+`opencode.providers` override a discovered provider by id (`label`, `kind`,
+`monthly_reset`), add one discovery cannot see, or drop one
+(`disabled: true`). The label is the config's `name`, else a known name,
+else the id.
+
+Keys are read at each read, never stored in a snapshot or logged: the
+provider's `auth.json` entry, then its config `apiKey` (with OpenCode's
+`{env:VAR}` and `{file:path}` substitutions), then `<PROVIDER>_API_KEY`.
+
+Two kinds of seat (`kind`; empty means `openrouter` for OpenRouter's id or
+base URL, `turns` otherwise):
+
+- **`openrouter`**: `GET /api/v1/key` and `GET /api/v1/credits`. OpenRouter
+  documents `/credits` for management keys, but it answers an ordinary key
+  too (checked 2026-12-05); a 401 or 403 there drops only the credit.
+  Windows: `credits` (account credits used, never resets), `key-limit` (the
+  key's own cap; reset at the next UTC boundary of `limit_reset`), one
+  `budget-<scope>` per guardrail or workspace budget (`resets_at`), and
+  `free-daily` (free-model requests, scope `model`, UTC midnight, never
+  blocks the account). `credit` carries the balance and the key's
+  `usage_daily|weekly|monthly`. Blocked when the credits are used up, the
+  key limit or a budget is spent, or the newest OpenCode turn on this
+  provider failed on a limit (below) and has not been cleared since: its
+  `resets_at` passed, or the account's total credits rose above what they
+  were when the failure was first seen (the snapshot keeps that figure in
+  `native.failure_credits`, so a restart remembers it). The last case
+  matters because OpenRouter refuses a request whose `max_tokens` the balance
+  cannot cover (HTTP 402, "can only afford N tokens") while the balance is
+  still positive.
+- **`turns`**: for a provider with no usage API an API key can read.
+  Alibaba's Token Plan is one: its usage is shown only to a console login
+  (`bl usage token-plan`), not to the `sk-sp-` key; its quota is monthly and
+  resets on the subscription's anniversary; an exhausted plan answers HTTP
+  429 `insufficient_quota` ("Your token-plan quota has been exhausted.").
+  The verdict is the newest OpenCode turn on this provider that says
+  anything: a success is `usable`, a limit failure `blocked` until the reset
+  the error gives (`metadata.resets_at`) or, when `monthly_reset` is set,
+  the next monthly repetition of it after the failure; once that has passed
+  the seat is presumed `usable` (with a warning note). With neither, it
+  stays `blocked` until a later turn succeeds. No turn at all is `unknown`:
+  numbers are never invented.
+
+OpenCode's turns come from its database (`opencode.db`, table
+`session_message`), read with the `sqlite3` command (the module uses the
+standard library only) with `-readonly`, over the last `lookback_days`. A
+turn failed on a limit when OpenCode 2 classed its error as
+`provider.quota`, `provider.free-limit`, `provider.budget-limit`,
+`provider.model-budget-limit`, `provider.go-limit`, `provider.chatgpt-limit`
+or `provider.chatgpt-workspace-limit`, or its response body says
+`insufficient_quota`. `provider.rate-limit` (a per-minute limit OpenCode
+retries itself), aborted turns and other errors are no evidence either way.
 
 ## Polling and back-off
 
@@ -343,7 +422,7 @@ command name only:
     an agy start-up per account (in parallel), though no quota.
 - `agent-quotas agy-auth ACCOUNT | --dir GEMINI_ROOT`: not a report but the
   sign-in check the shell's agy helpers share (see the Antigravity reader).
-- `agent-quotas agent-status [--json] [claude codex agy]`: the combined
+- `agent-quotas agent-status [--json] [claude codex agy opencode]`: the combined
   document `{generated_at, providers: [{agent, title, error, accounts}]}` that
   the control page reads, and the terminal report.
 
@@ -477,7 +556,27 @@ Antigravity provider when its command is `agy` (or it is Paseo's
 `antigravity`); its identity is agent `agy`, profile the account
 (`AGY_ACCOUNT_ID`, default `m`) and native home agy's app data directory
 (`--app_data_dir`, relative to `--gemini_dir`; else `<gemini dir>/antigravity-cli`).
-Any other provider is still refused.
+Any other provider is still refused, except OpenCode's (next section).
+
+#### OpenCode agents
+
+A provider whose `extends` chain reaches Paseo's `opencode`, or whose command
+is named `opencode…`, is an OpenCode provider: identity agent `opencode`,
+profile `opencode`, native home OpenCode's data directory (the provider's
+`XDG_DATA_HOME`/opencode, else `opencode.data_dir`). The binding hash leaves
+out `shownModels` and `enabled`, so editing the model list does not disarm
+agents. The seat is not part of the identity: it is the provider prefix of
+the agent's model at each check (`quota` asks `opencode:<prefix>`).
+
+OpenCode 2 ends a turn that hits a limit with an `idle` record whose
+`outcome` is `failed` and whose error is one of the limit types above; Paseo
+records the agent `idle` with no `lastError`. So for an idle or closed
+OpenCode agent the engine reads the session Paseo persisted
+(`persistence.sessionId`, checked against `^ses_[A-Za-z0-9]+$` before it
+reaches SQL) from OpenCode's database: the newest `idle` or `assistant`
+record, unless a newer `user` record shows a turn has started since. The
+failure identity is a digest of the session, that record's id and the error
+message.
 
 agy-acp ends a turn that hits the account's quota with an ordinary reply,
 `⚠ Individual quota reached. Please upgrade your subscription to increase your
@@ -589,7 +688,9 @@ Terms:
   read the context from cache, about half after a 5 to 60 minute pause, and
   almost none after an hour. So `agy` uses 1 h for timing compaction, and the
   keeper refuses `warm` for agy agents: a ping is a full turn on the account's
-  quota and would not keep that cache. Overage is informational in practice: an overage seat's verdict is
+  quota and would not keep that cache. OpenCode agents get no `warm` either: each ping is a full turn billed on a
+pay-per-token or plan seat, and upstream cache lifetimes are
+provider-specific, often minutes. Overage is informational in practice: an overage seat's verdict is
   `blocked`, so the keeper does not send to it.
 - **cache expiry**: cache activity + TTL.
 - **lead**: how long before expiry the keeper acts (`keeper.lead_seconds`,

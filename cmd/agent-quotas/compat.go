@@ -313,6 +313,13 @@ func providerEnvelope(cfg *config.Config, agent string, snaps []model.Snapshot, 
 		}
 	case model.Agy:
 		env.Report, env.CacheFiles, env.Exit = agyEnvelope(cfg, mine)
+	case model.OpenCode:
+		rows := natives(mine)
+		if len(rows) > 0 {
+			env.Report, _ = json.Marshal(rows)
+		} else {
+			env.Exit = 1
+		}
 	default:
 		env.Exit = 2
 	}
@@ -342,7 +349,7 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 	}
 	var selectors []string
 	for _, a := range agents {
-		if a == model.Claude || a == model.Codex || a == model.Agy {
+		if a == model.Claude || a == model.Codex || a == model.Agy || a == model.OpenCode {
 			selectors = append(selectors, a)
 		}
 	}

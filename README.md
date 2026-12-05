@@ -2,8 +2,9 @@
 
 One small daemon that knows how much quota every coding-agent account has
 left (Claude Code subscription profiles, Codex auth snapshots, Antigravity
-accounts), and resumes your agent sessions when the account they were blocked
-on comes back.
+accounts, and the providers OpenCode uses, such as OpenRouter credits and
+Alibaba's Token Plan), and resumes your agent sessions when the account they
+were blocked on comes back.
 
 Why you might want it:
 
@@ -91,4 +92,6 @@ Paseo home, set `PASEO_HOME` in that daemon's environment. The socket follows
 
 - [docs/design.md](docs/design.md): architecture, the socket API and JSON
   schema, polling and back-off, forced refresh, the auto-continue guarantees,
-  and the keeper's scheduling, marker and `/v1/agents` API.
+  the keeper's scheduling, marker and `/v1/agents` API, and how OpenCode seats
+  are read (OpenRouter's API; for plans without a usage API, such as Alibaba's
+  Token Plan, the outcomes of OpenCode's own turns).

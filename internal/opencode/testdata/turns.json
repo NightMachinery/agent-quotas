@@ -1,0 +1,8 @@
+[
+{"id":"msg_3","session_id":"ses_B","t":1796480000000,"provider":"openrouter","model":"z-ai/glm-5.4","completed":null,"etype":"aborted","estatus":null,"emsg":"Step interrupted","ebody":null},
+{"id":"msg_2","session_id":"ses_A","t":1796470000000,"provider":"openrouter","model":"z-ai/glm-5.4","completed":1796470000500,"etype":"provider.quota","estatus":402,"emsg":"This request requires more credits, or fewer max_tokens. You requested up to 1000 tokens, but can only afford 10.","ebody":"{\"error\":{\"message\":\"x\",\"code\":402,\"metadata\":{\"limit_source\":\"openrouter_credits\"}}}"},
+{"id":"msg_1","session_id":"ses_A","t":1796460000000,"provider":"openrouter","model":"z-ai/glm-5.4","completed":1796460000500,"etype":null,"estatus":null,"emsg":null,"ebody":null},
+{"id":"msg_5","session_id":"ses_C","t":1796475000000,"provider":"alibaba-model-studio","model":"glm-5.4","completed":1796475000500,"etype":"provider.quota","estatus":429,"emsg":"Your token-plan quota has been exhausted.","ebody":"{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"Your token-plan quota has been exhausted.\"}}"},
+{"id":"msg_4","session_id":"ses_C","t":1796465000000,"provider":"alibaba-model-studio","model":"glm-5.4","completed":1796465000500,"etype":null,"estatus":null,"emsg":null,"ebody":null},
+{"id":"msg_6","session_id":"ses_D","t":1796466000000,"provider":"alibaba-model-studio","model":"qwen4-max","completed":null,"etype":"provider.rate-limit","estatus":429,"emsg":"Requests rate limit exceeded","ebody":null}
+]

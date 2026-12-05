@@ -252,6 +252,12 @@ func (k *Keeper) lockedState(snap *paseo.Object, id, home string, create bool) (
 // hold; compaction is what makes a later restart cheap.
 const agyWarmRefusal = "Gemini's prompt cache is best effort (about half of the calls after a 5 to 60 minute pause still hit it, almost none after an hour), so keepalive pings would spend quota without keeping it warm; use compact"
 
+// openCodeWarmRefusal is why OpenCode agents get no warm policy: their
+// seats are pay-per-token or plan credits, each ping is a full turn billed
+// on that seat, and the upstream caches' lifetimes are provider-specific
+// (often minutes).
+const openCodeWarmRefusal = "OpenCode seats are billed per call and their upstream prompt caches are provider-specific and often last only minutes, so keepalive pings would cost money without reliably keeping a cache warm; use compact"
+
 func validSetBy(s string, internal bool) (string, error) {
 	switch s {
 	case "":
@@ -302,8 +308,13 @@ func (k *Keeper) setPolicy(ctx context.Context, id, home, policy string, warmHou
 		return View{}, err
 	}
 	if policy == PolicyWarm {
-		if b, err := k.Engine.Binding(snap, home); err == nil && paseo.IdentityOf(b).Agent == paseo.AgentAgy {
-			return View{}, fmt.Errorf("%w: %s", ErrBadRequest, agyWarmRefusal)
+		if b, err := k.Engine.Binding(snap, home); err == nil {
+			switch paseo.IdentityOf(b).Agent {
+			case paseo.AgentAgy:
+				return View{}, fmt.Errorf("%w: %s", ErrBadRequest, agyWarmRefusal)
+			case paseo.AgentOpenCode:
+				return View{}, fmt.Errorf("%w: %s", ErrBadRequest, openCodeWarmRefusal)
+			}
 		}
 	}
 	create := policy != PolicyOff || standby

@@ -1,0 +1,2 @@
+[{"d":"2026-12-05","provider":"openrouter","model":"z-ai/glm-5.4","calls":3,"cost":1.5,"input":100,"output":20,"reasoning":5,"cread":1000,"cwrite":0},
+ {"d":"2026-12-04","provider":"alibaba-model-studio","model":"glm-5.4","calls":2,"cost":0.0,"input":50,"output":10,"reasoning":0,"cread":0,"cwrite":0}]

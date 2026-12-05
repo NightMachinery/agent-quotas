@@ -212,8 +212,10 @@ func providerRank(p string) int {
 		return 1
 	case model.Agy:
 		return 2
+	case model.OpenCode:
+		return 3
 	}
-	return 3
+	return 4
 }
 
 func contains(xs []string, x string) bool {
@@ -290,6 +292,8 @@ func (d *Daemon) minInterval(provider string) time.Duration {
 		s = d.cfg.Codex.MinIntervalS
 	case model.Agy:
 		s = d.cfg.Agy.MinIntervalS
+	case model.OpenCode:
+		s = d.cfg.OpenCode.MinIntervalS
 	}
 	if s < 5 {
 		s = 5
@@ -402,10 +406,15 @@ func (d *Daemon) refresh(ctx context.Context, a *account, force bool) (model.Sna
 	a.upstream++
 	ref := a.ref
 	reader := a.reader
+	var previous *model.Snapshot
+	if a.hasData {
+		prev := a.snap
+		previous = &prev
+	}
 	a.mu.Unlock()
 
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.opts.ReadTimeout)
-	snap, err := reader.Read(rctx, ref, model.ReadOptions{Force: force, Now: d.opts.Now})
+	snap, err := reader.Read(rctx, ref, model.ReadOptions{Force: force, Now: d.opts.Now, Previous: previous})
 	cancel()
 
 	trans, out := d.apply(a, snap, err)
