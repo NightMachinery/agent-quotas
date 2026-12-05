@@ -132,18 +132,39 @@ func decodeLine(raw []byte) (any, bool) {
 // Claude Code files it while stopped at the limit without starting a turn,
 // so the agent is still stopped.
 func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, error) {
+	last, err := claudeLastError(record, nativeHome, tail)
+	if err != nil || last == nil {
+		return "", err
+	}
+	if last.kind != "rate_limit" && !QuotaError.MatchString(last.text) {
+		return "", nil
+	}
+	return mustDigest([]any{"claude-limit", last.session, last.id, last.text}), nil
+}
+
+// lastError is the API error that ended a provider transcript: its kind
+// (Claude's error name, Codex's codex_error_info), its text, and the
+// session and entry or turn that identify it.
+type lastError struct {
+	kind, text, session string
+	id                  any
+}
+
+// claudeLastError is the API error entry that is still the last
+// user/assistant entry of the agent's Claude transcript, or nil.
+func claudeLastError(record *Object, nativeHome string, tail int64) (*lastError, error) {
 	persistence, _ := record.Value("persistence").(*Object)
 	session, ok := parseUUID(persistence.Value("sessionId"))
 	if !ok {
-		return "", nil
+		return nil, nil
 	}
 	matches, _ := filepath.Glob(filepath.Join(nativeHome, "projects", "*", session+".jsonl"))
 	if len(matches) != 1 {
-		return "", nil
+		return nil, nil
 	}
 	lines, err := tailLines(matches[0], tail)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	requested := false // an API request was made after the entry read
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -167,13 +188,13 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 			continue
 		}
 		if apiErr, _ := entry.Value("isApiErrorMessage").(bool); typ != "assistant" || !apiErr {
-			return "", nil
+			return nil, nil
 		}
 		var content any
 		if msg := entry.Value("message"); truthy(msg) {
 			m, isObj := msg.(*Object)
 			if !isObj {
-				return "", errors.New("transcript message is not an object")
+				return nil, errors.New("transcript message is not an object")
 			}
 			content = m.Value("content")
 		}
@@ -191,7 +212,7 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 				}
 				s, isStr := t.(string)
 				if !isStr {
-					return "", errors.New("transcript text part is not a string")
+					return nil, errors.New("transcript text part is not a string")
 				}
 				parts = append(parts, s)
 			}
@@ -199,12 +220,10 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 		} else if truthy(content) {
 			text = pyStr(content)
 		}
-		if errName, _ := entry.String("error"); errName != "rate_limit" && !QuotaError.MatchString(text) {
-			return "", nil
-		}
-		return mustDigest([]any{"claude-limit", session, entry.Value("uuid"), text}), nil
+		kind, _ := entry.String("error")
+		return &lastError{kind: kind, text: text, session: session, id: entry.Value("uuid")}, nil
 	}
-	return "", nil
+	return nil, nil
 }
 
 // taskNotification reports whether a transcript entry is the notice of a
@@ -255,6 +274,16 @@ func codexRollout(nativeHome, threadID string) string {
 // task_complete whose error names the usage limit; it counts while that is
 // the last root turn in the session log.
 func codexLimitFailure(record *Object, nativeHome string, tail int64) (string, error) {
+	last, err := codexLastError(record, nativeHome, tail)
+	if err != nil || last == nil || !QuotaError.MatchString(last.text) {
+		return "", err
+	}
+	return mustDigest([]any{"codex-limit", last.session, last.id, last.text}), nil
+}
+
+// codexLastError is the error of the last root turn in the agent's Codex
+// session log, or nil when that turn did not end in one.
+func codexLastError(record *Object, nativeHome string, tail int64) (*lastError, error) {
 	persistence, _ := record.Value("persistence").(*Object)
 	var thread any
 	if md, ok := persistence.Value("metadata").(*Object); ok {
@@ -265,15 +294,15 @@ func codexLimitFailure(record *Object, nativeHome string, tail int64) (string, e
 	}
 	id, ok := parseUUID(thread)
 	if !ok {
-		return "", nil
+		return nil, nil
 	}
 	path := codexRollout(nativeHome, id)
 	if path == "" {
-		return "", nil
+		return nil, nil
 	}
 	lines, err := tailLines(path, tail)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		v, ok := decodeLine(lines[i])
@@ -295,19 +324,21 @@ func codexLimitFailure(record *Object, nativeHome string, tail int64) (string, e
 		if root := payload.Value("root_turn_id"); truthy(root) && !equal(payload.Value("turn_id"), root) {
 			continue // a review or compaction sub-turn, not the agent's own turn
 		}
-		var message string
-		var isStr bool
-		if ptype == "task_complete" {
-			if e, ok := payload.Value("error").(*Object); ok {
-				message, isStr = e.String("message")
-			}
+		if ptype != "task_complete" {
+			return nil, nil
 		}
-		if !isStr || !QuotaError.MatchString(message) {
-			return "", nil
+		e, ok := payload.Value("error").(*Object)
+		if !ok {
+			return nil, nil
 		}
-		return mustDigest([]any{"codex-limit", id, payload.Value("turn_id"), message}), nil
+		message, isStr := e.String("message")
+		if !isStr {
+			return nil, nil
+		}
+		kind, _ := e.String("codex_error_info")
+		return &lastError{kind: kind, text: message, session: id, id: payload.Value("turn_id")}, nil
 	}
-	return "", nil
+	return nil, nil
 }
 
 // limitFailure ports limit_failure: a limit stop recorded only in the
@@ -320,4 +351,58 @@ func limitFailure(record *Object, id Identity) (string, error) {
 		return codexLimitFailure(record, id.NativeHome, tailBytes)
 	}
 	return "", nil
+}
+
+// TransientError matches the wording of a temporary provider failure: a
+// model-serving error or timeout, an overload, a 5xx, a dropped stream or
+// an unreachable API. Providers do not agree on status codes (Alibaba sends
+// a temporary download timeout as HTTP 400), so the message decides.
+var TransientError = regexp.MustCompile(`(?i)temporar(?:y|ily)\b|error occurred in model serving|` +
+	`time[sd]? ?out|timed[ -]out|deadline exceeded|overloaded|\b529\b|at capacity|` +
+	`\b50[0234]\b|internal server error|server error|service unavailable|bad gateway|` +
+	`stream (?:was )?(?:disconnected|interrupted|closed|ended)|connection (?:reset|closed|refused|error)|` +
+	`econnreset|econnrefused|etimedout|enotfound|eai_again|socket hang up|` +
+	`can'?t reach the api|no response from (?:the )?api|try again later`)
+
+// NeverTransient matches failures that a resume cannot cure: a login or
+// key problem, a context that is too long, a request the provider refuses
+// as such, a content policy refusal, or the user stopping the turn.
+var NeverTransient = regexp.MustCompile(`(?i)authenticat|unauthori[sz]ed|\b40[13]\b|forbidden|` +
+	`\blog ?in\b|/login|logged out|api[ _-]?key|credential|token (?:expired|revoked)|` +
+	`context (?:length|window|limit)|too long|too many tokens|maximum (?:context|prompt)|` +
+	`invalid[ _](?:param|argument|value|model|image|json)|unsupported|not supported|` +
+	`content (?:policy|filter|management)|flagged|safety|refus|violat|` +
+	`interrupted by|cancel+ed|\babort|step interrupted`)
+
+// transientKinds are provider error classes that are temporary whatever the
+// text says: Claude Code's server_error and overload, Codex's overload.
+var transientKinds = map[string]bool{
+	"server_error": true, "overloaded_error": true, "api_error": true, "server_overloaded": true,
+}
+
+// Transient reports whether a turn that failed with this error kind (""
+// when the provider names none) and text failed on a temporary provider
+// error. Quota errors are not transient: they keep their own path.
+func Transient(kind, text string) bool {
+	if strings.TrimSpace(text) == "" && kind == "" {
+		return false
+	}
+	if kind == "rate_limit" || kind == "usage_limit_exceeded" || QuotaError.MatchString(text) {
+		return false
+	}
+	if NeverTransient.MatchString(text) || NeverTransient.MatchString(kind) {
+		return false
+	}
+	return transientKinds[kind] || TransientError.MatchString(text)
+}
+
+// shortError is a failure's text for a prompt: its first line, at most 160
+// characters, without a final full stop.
+func shortError(text string) string {
+	s, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 160 {
+		s = string(r[:159]) + "…"
+	}
+	return strings.TrimRight(s, ". ")
 }

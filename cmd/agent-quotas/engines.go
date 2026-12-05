@@ -116,7 +116,8 @@ func (s *paseoScheduler) round(ctx context.Context, k paseoKick) {
 			check = &paseoCheck{}
 			s.checks[r.Path] = check
 		}
-		wake := r.Status == paseo.StatusWaitingQuota && r.WakeAt > 0 && r.WakeAt != check.woke &&
+		waiting := r.Status == paseo.StatusWaitingQuota || r.Status == paseo.StatusTransientWaiting
+		wake := waiting && r.WakeAt > 0 && r.WakeAt != check.woke &&
 			float64(now.UnixNano())/1e9 >= r.WakeAt
 		forced = forced || wake
 		if check.running {

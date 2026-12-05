@@ -180,10 +180,19 @@ type Paseo struct {
 	// DefaultAutoContinue enables auto-continue once for recently active main
 	// agents without a prior decision.
 	DefaultAutoContinue bool `json:"default_auto_continue,omitempty"`
+	// TransientResumes also resumes registered agents whose turn failed on a
+	// temporary provider error (a timeout, an overload, a 5xx, a dropped
+	// stream), with backoff and a cap; nil means true.
+	TransientResumes *bool `json:"transient_resumes,omitempty"`
 }
 
 // AutoContinueEnabled reports whether the daemon runs the Paseo engine.
 func (p Paseo) AutoContinueEnabled() bool { return p.Enabled == nil || *p.Enabled }
+
+// TransientResumesEnabled reports whether transient failures are resumed.
+func (p Paseo) TransientResumesEnabled() bool {
+	return p.TransientResumes == nil || *p.TransientResumes
+}
 
 // Native configures the native auto-continue engine.
 type Native struct {

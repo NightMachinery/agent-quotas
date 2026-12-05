@@ -93,8 +93,17 @@ once rather than at the next poll.
 With `"paseo": {"default_auto_continue": true}` in the config, the daemon enables
 auto-continue for recently active main agents that have never had a decision.
 This setting ships off. An explicit `continue off` opts the agent out. Leave it
-on after finishing work. The Paseo engine only resumes the agent's own
-quota-failed turn and skips keeper pings. Native terminal resumes use recent
+on after finishing work. The Paseo engine resumes only the agent's own failed
+turn and skips keeper pings.
+
+It resumes two kinds of failed turn: a turn stopped by a usage limit, once the
+agent's seat has room again, and a turn that failed on a temporary provider
+error (a model-serving timeout, an overload, a 5xx, a dropped stream). It
+resumes a temporary failure after 1, 5 and 15 minutes, at most three times,
+then leaves the agent stopped. Login errors, a context that is too long,
+refused requests and turns the user interrupted are never resumed.
+`"paseo": {"transient_resumes": false}` turns the second kind off for every
+agent; `continue off` turns both off for one. Native terminal resumes use recent
 activity and can occasionally reach a session that already finished.
 
 Keeper (cache policy for idle Paseo agents; ships disabled, turn it on with

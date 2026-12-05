@@ -301,6 +301,27 @@ func (e *Engine) pollStatus(ctx context.Context, batch *PollListing, state, bind
 	if err != nil {
 		return "", nil // live status may make a transcript check unnecessary
 	}
+	if failure == "" && e.transientEnabled() {
+		tf, _, err := e.transientFailure(status, record, binding, home)
+		if err != nil {
+			return "", nil
+		}
+		tr, _ := state.Object("transient")
+		switch {
+		case tf != "":
+			// A known failure is screened here until its resume is due;
+			// a new one, or a due one, gets the full tick.
+			next := epochOf(tr.Value("next_at"))
+			due := next > 0 && float64(e.now().UnixNano())/1e9 >= next
+			if tr == nil || pyStr(tr.Value("failure")) != tf || due {
+				return "", nil
+			}
+			previous, _ := state.String("status")
+			return previous, nil
+		case tr != nil && (status == "idle" || status == "closed"):
+			return "", nil // the full tick clears the settled count
+		}
+	}
 	if failure == "" {
 		if status != "error" {
 			return StatusWaitingFailure, nil
@@ -490,7 +511,25 @@ func (e *Engine) tick(ctx context.Context, path string, batch *PollListing) (str
 		claimed, _ := state.String("claimed_failure")
 		status, _ := snapshot.String("Status")
 		model, _ := snapshot.String("Model")
+		transient := ""
+		if failure == "" && !truthy(snapshot.Value("PendingPermissions")) && e.transientEnabled() {
+			tf, message, err := e.transientFailure(status, record, stored, home)
+			if err != nil {
+				return "", err
+			}
+			if tf != "" {
+				s, err := e.transientTick(ctx, path, state, snapshot, record, stored, home, agentID, tf, message)
+				if err != nil {
+					return s, err
+				}
+				transient = s
+			} else if status != "error" {
+				transientSettled(state, status)
+			}
+		}
 		switch {
+		case transient != "":
+			setStatus(transient)
 		case truthy(snapshot.Value("PendingPermissions")) || (failure == "" && status != "error"):
 			setStatus(StatusWaitingFailure)
 		case failure == "" || failure == claimed:
@@ -886,8 +925,24 @@ type Registration struct {
 	Provider   string `json:"provider"`
 	// WakeAt is when an agy agent waiting for quota is checked again
 	// besides its safety tick (Unix seconds; 0 for none): just after the
-	// reset its quota notice names.
+	// reset its quota notice names. An agent waiting to be resumed after a
+	// transient failure is woken when its resume is due.
 	WakeAt float64 `json:"wake_at,omitempty"`
+	// Transient is the agent's current transient failure, if any: what it
+	// said, how many resumes it has had, and when the next one is due.
+	Transient *TransientState `json:"transient,omitempty"`
+}
+
+// TransientState is a registration's transient failure, for listings.
+type TransientState struct {
+	Message string `json:"message"`
+	Resumes int    `json:"resumes"`
+	Cap     int    `json:"cap"`
+	// NextAt is when the next resume is due (Unix seconds); 0 for none.
+	NextAt float64 `json:"next_at,omitempty"`
+	// Stopped: no further resume will be sent for this failure (the cap is
+	// reached, it was too old, or it was a keeper ping).
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Registrations lists every readable registration file, enabled or not,
@@ -915,6 +970,16 @@ func (e *Engine) Registrations() ([]Registration, error) {
 		r.NativeHome, _ = binding.String("native_home")
 		r.Provider, _ = binding.String("provider")
 		r.WakeAt = epochOf(state.Value("wake_at"))
+		if tr, ok := state.Object("transient"); ok {
+			ts := &TransientState{Cap: TransientCap, NextAt: epochOf(tr.Value("next_at"))}
+			ts.Message, _ = tr.String("message")
+			ts.Resumes = resumesOf(tr)
+			ts.Stopped = ts.Resumes >= TransientCap || truthy(tr.Value("stale")) || truthy(tr.Value("ping"))
+			if ts.Stopped {
+				ts.NextAt = 0
+			}
+			r.Transient = ts
+		}
 		if n, ok := state.Value("poll").(json.Number); ok {
 			if f, err := n.Float64(); err == nil && f >= 1 {
 				r.Poll = int(f)

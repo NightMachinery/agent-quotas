@@ -129,7 +129,8 @@ JSON, every key optional:
     "min_interval_s": 300, "lookback_days": 40, "sqlite3_binary": "sqlite3"
   },
   "poll": {"force_floor_s": 5, "backoff_max_s": 1800},
-  "paseo": {"homes": ["~/.paseo"], "registrations_dir": "", "send_behavior": "", "default_auto_continue": false},
+  "paseo": {"homes": ["~/.paseo"], "registrations_dir": "", "send_behavior": "", "default_auto_continue": false,
+            "transient_resumes": true},
   "keeper": {"enabled": false, "default_policy": "off", "ttl_seconds": {"claude": 3600, "codex": 1800},
              "lead_seconds": 300, "quiet_seconds": 60, "warm_hours": 6, "ping_text": "",
              "send_behavior": "steer", "compaction_timeout_seconds": 1200,
@@ -464,7 +465,9 @@ Read endpoints:
 - `GET /v1/accounts[?id=ID&id=ID][&refresh=1][&provider=claude]` → document above
 - `GET /v1/accounts/{id}[?refresh=1]` → `{schema_version, generated_at, account: Snapshot}`
 - `GET /v1/transitions?since=EPOCH` → `{schema_version, transitions: [...]}`
-- `GET /v1/continue` → every registration, Paseo and native, with its status
+- `GET /v1/continue` → every registration, Paseo and native, with its status;
+  a Paseo registration whose agent failed on a temporary error also carries
+  `transient: {message, resumes, cap, next_at?, stopped?}`
 - `GET /v1/spend[?days=N]` (1 to 120, default 30) →
   `{schema_version, generated_at, days, since, timezone, source, error?,
   rows: [{date, provider, model, calls, cost, input_tokens, output_tokens,
@@ -586,7 +589,9 @@ which take the same lock and record the same claim) and `native.enabled`
 - daemon start-up: check every registration;
 - a safety tick per registration (its `poll`, default 300 s, minimum 30 s);
 - for an Antigravity agent waiting for quota, its registration's `wake_at`
-  (see "Antigravity agents");
+  (see "Antigravity agents"); for an agent waiting to be resumed after a
+  temporary provider error, the same `wake_at` at its resume's due time
+  (see "Transient failures");
 - an explicit check or a hook kick.
 
 A check never blocks a quota poller. Paseo checks run independently, with
@@ -738,6 +743,60 @@ record's `lastActivityAt`: any new turn moves it, while Paseo closing an idle
 agent does not. A `closed` agent gets only the cached answer, because reading
 its timeline makes Paseo load the agent again, which starts agy (about 4 s, and
 an error for an old session).
+
+#### Transient failures
+
+Besides quota failures, the Paseo engine resumes a turn that failed on a
+temporary provider error, for every provider. `paseo.transient_resumes`
+(default on) turns this off globally; a registration's own switch
+(`continue off`) turns it off for the agent, as for quota resumes.
+
+The message decides, not the status code: Alibaba Model Studio sends a
+temporary download timeout as HTTP 400 `invalid_request_error`
+(`An error occurred in model serving, error message is: [Temporary multimodal
+download failure: timeout]`). `Transient(kind, text)` in
+`internal/paseo/failure.go` says yes when the text matches `TransientError`
+(model-serving errors, "temporary", timeouts, "overloaded", 529, "at
+capacity", 500/502/503/504, "internal server error", "service unavailable",
+"bad gateway", dropped streams, `ECONNRESET`, `ENOTFOUND`, "socket hang up",
+"can't reach the API", "no response from API") or the provider's error kind is
+a server one (Claude Code's `server_error`, `overloaded_error`, `api_error`;
+Codex's `server_overloaded`). It says no for quota errors (their own path) and
+whenever the text matches `NeverTransient`: authentication and login errors,
+401/403, API keys, context too long, invalid parameters, unsupported content,
+content policy refusals and flags, and a turn the user interrupted or
+cancelled. The tests hold the real wordings each provider has produced.
+
+Where a failure is read:
+
+- Paseo's `lastError` on an `error` or `closed` agent, for every provider
+  (Antigravity's only source). Identity: a digest of the text,
+  `lastUserMessageAt` and `attentionTimestamp`.
+- For an idle or closed Claude agent, the last user/assistant entry of its
+  transcript when it is an API error entry (the same scan as the limit check).
+- For Codex, the error of the last root `task_complete`.
+- For OpenCode, the session's last turn when it `failed` with any error that
+  is not a limit (an `aborted` turn is `interrupted`, never transient).
+
+The count lives in the registration under `transient`: the failure's
+identity, its short text, `resumes`, `failed_at`, `next_at` and the last
+resume's `sent_at`, so a restart keeps it. A failure is resumed
+`TransientBackoff` after the failed turn's `lastActivityAt` (1, 5, then 15
+minutes for the first, second and third resume), with the prompt
+`Continue. (The last turn failed on a temporary provider error: <first line,
+at most 160 characters>.)`. A new failure on the turn a resume started (no
+message reached the agent more than 120 s after the resume) continues the
+count; a failure on a turn anything else started begins a new one. After
+three resumes the agent is left stopped (status `temporary provider error
+persisted after 3 resumes; left stopped`), so the desk shows it as stopped by
+an error. An idle agent with no failed turn clears the count.
+
+A failure older than six hours when the engine first sees it is not resumed
+(the work may have moved on), and a failed keeper ping is not resumed. Before
+sending, the engine inspects the agent again and gives up the round if its
+status, binding or failure changed. As on the quota path, the claim is written
+before the send, and a send that fails disables the registration. Until a
+resume is due, the file-first screen answers polls without the Paseo CLI.
 
 ### Native engine (port of `agent-auto-continue.zsh` and the armed-job engine)
 
