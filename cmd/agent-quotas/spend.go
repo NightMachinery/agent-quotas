@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +26,21 @@ type SpendSeat struct {
 	Label   string        `json:"label"`
 	Verdict string        `json:"verdict"`
 	Credit  *model.Credit `json:"credit,omitempty"`
+	// Quota is a plan's fullest quota window (an Alibaba Token Plan's).
+	Quota *SpendQuota `json:"quota,omitempty"`
+	// Credentials names the optional keys that show more of this seat
+	// (GET /v1/credentials), present or not.
+	Credentials []string `json:"credentials,omitempty"`
+}
+
+// SpendQuota is a seat's plan quota as its tile shows it.
+type SpendQuota struct {
+	Label       string   `json:"label"`
+	UsedPercent float64  `json:"used_percent"`
+	ResetsAt    *float64 `json:"resets_at,omitempty"`
+	// Text is the exact reading when there is one ("N of M Credits used").
+	Text   string `json:"text,omitempty"`
+	Source string `json:"source"`
 }
 
 // SpendDocument is GET /v1/spend: what OpenCode's calls cost per local day,
@@ -217,9 +234,30 @@ func spendHandler(cfg *config.Config, d *daemon.Daemon) http.HandlerFunc {
 func buildSpendSeats(snaps []model.Snapshot) []SpendSeat {
 	out := []SpendSeat{}
 	for _, s := range snaps {
-		if s.Provider == model.OpenCode {
-			out = append(out, SpendSeat{ID: s.ID, Name: s.Name, Label: s.Label, Verdict: s.Verdict, Credit: s.Credit})
+		if s.Provider != model.OpenCode {
+			continue
 		}
+		seat := SpendSeat{ID: s.ID, Name: s.Name, Label: s.Label, Verdict: s.Verdict, Credit: s.Credit}
+		var n opencode.Native
+		if json.Unmarshal(s.Native, &n) == nil {
+			seat.Credentials = n.Credentials
+		}
+		for _, w := range s.Windows {
+			if !strings.HasPrefix(w.Key, "plan-") || w.UsedPercent == nil {
+				continue
+			}
+			if seat.Quota == nil || *w.UsedPercent > seat.Quota.UsedPercent {
+				seat.Quota = &SpendQuota{Label: w.Label, UsedPercent: *w.UsedPercent, ResetsAt: w.ResetsAt, Source: s.Source}
+			}
+		}
+		if seat.Quota != nil {
+			for _, note := range s.Notes {
+				if strings.Contains(note.Text, " Credits used") {
+					seat.Quota.Text = note.Text
+				}
+			}
+		}
+		out = append(out, seat)
 	}
 	return out
 }

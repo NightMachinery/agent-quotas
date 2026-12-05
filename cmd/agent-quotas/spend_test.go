@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NightMachinery/agent-quotas/internal/model"
 	"github.com/NightMachinery/agent-quotas/internal/opencode"
 )
 
@@ -63,5 +64,21 @@ func TestMergeActivity(t *testing.T) {
 	}
 	if doc.Sources[0].Source != "opencode-db" {
 		t.Errorf("alibaba source: %+v", doc.Sources[0])
+	}
+}
+
+func TestSpendSeatQuotaAndCredentials(t *testing.T) {
+	used, reset := 60.0, 1798592000.0
+	snaps := []model.Snapshot{{ID: "opencode:alibaba", Provider: model.OpenCode, Name: "alibaba", Label: "Token Plan",
+		Verdict: model.Usable, Source: opencode.SourceSeatAPI,
+		Windows: []model.Window{{Key: "plan-credits", Label: "Token Plan monthly Credits", UsedPercent: &used, ResetsAt: &reset}},
+		Notes:   []model.Note{{Text: "60 of 100 Credits used; renews on Tue 1 Dec 08:00"}},
+		Native:  []byte(`{"credentials":["alibaba-accesskey"]}`)},
+		{ID: "claude:work", Provider: model.Claude}}
+	seats := buildSpendSeats(snaps)
+	if len(seats) != 1 || seats[0].Quota == nil || seats[0].Quota.UsedPercent != 60 ||
+		seats[0].Quota.Text != "60 of 100 Credits used; renews on Tue 1 Dec 08:00" ||
+		len(seats[0].Credentials) != 1 || seats[0].Credentials[0] != "alibaba-accesskey" {
+		t.Fatalf("%+v", seats)
 	}
 }

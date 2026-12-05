@@ -124,7 +124,14 @@ type Native struct {
 	// Connect names a credential the dashboard's Connect dialog can add
 	// to show more of this seat (ConnectAlibaba); "" when none is missing.
 	Connect string `json:"_display_connect,omitempty"`
+	// Credentials names every credential that shows more of this seat,
+	// present or not: the dashboard puts a Connect button on its tile.
+	Credentials []string `json:"credentials,omitempty"`
 }
+
+// ConnectOpenRouter is the credential that widens an OpenRouter seat's
+// spend history to the whole account: a management key.
+const ConnectOpenRouter = "openrouter-management"
 
 // ConnectAlibaba is the credential a Token Plan seat needs for its exact
 // Credits: the /v1/credentials name of an Alibaba AccessKey.
@@ -493,6 +500,12 @@ func shortMessage(t Turn) string {
 func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState, connect string) json.RawMessage {
 	n := Native{Account: p.ID, Label: p.Label, DisplayName: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
 		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe, Connect: connect}
+	switch {
+	case p.Kind == KindOpenRouter:
+		n.Credentials = []string{ConnectOpenRouter}
+	case IsTokenPlan(p):
+		n.Credentials = []string{ConnectAlibaba}
+	}
 	n.State = map[string]string{model.Usable: "usable", model.Blocked: "blocked", model.Unknown: "unknown",
 		model.SignedOut: "no API key"}[s.Verdict]
 	if s.Error != nil {

@@ -469,9 +469,13 @@ Read endpoints:
   `{schema_version, generated_at, days, since, timezone, source, error?,
   rows: [{date, provider, model, calls, cost, input_tokens, output_tokens,
   reasoning_tokens, cache_read_tokens, cache_write_tokens}], seats: [{id,
-  name, label, verdict, credit}]}`: OpenCode's calls summed per local day
-  (`since` is the first), provider and model, from OpenCode's database
-  (cached a minute), and every OpenCode seat's current credit. `cost` is
+  name, label, verdict, credit, quota?, credentials?}]}`: OpenCode's calls
+  summed per local day (`since` is the first), provider and model, from
+  OpenCode's database (cached a minute), and every OpenCode seat's current
+  credit. A seat's `quota` is its fullest plan window (`{label,
+  used_percent, resets_at, text, source}`, `text` being the exact Credits
+  when the seat API read them); `credentials` names the optional keys that
+  show more of it (`openrouter-management`, `alibaba-accesskey`). `cost` is
   what OpenCode recorded per call: for OpenRouter the cost the API reported
   (it matches the key's `usage_daily`), 0 for a flat-rate plan, whose tokens
   are then the measure. Calls made outside OpenCode on this machine are not
