@@ -204,7 +204,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 				connect = ConnectAlibaba
 			case errors.Is(serr, errNoSeat):
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
-					Text: "Alibaba's seat API lists no Token Plan seat with Credits for this AccessKey's account"})
+					Text: "The AccessKey works, but Alibaba lists no Token Plan Team seat: a Personal plan's Credits have no AccessKey API (sign in the bl CLI for the console's usage percentage)"})
 			default:
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
 					Text: "Exact Credits unreadable (" + clipText(serr.Error()) + ")"})
