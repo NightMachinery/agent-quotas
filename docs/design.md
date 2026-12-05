@@ -303,9 +303,8 @@ the turns and making probes unnecessary:
    `alibaba_access_key_id_keychain` and `alibaba_access_key_secret_keychain`),
    each read calls `GetSubscriptionSeatDetails`
    ([docs](https://www.alibabacloud.com/help/en/model-studio/get-subscription-seat-details)):
-   ModelStudio `2026-02-10` (falling back to `2023-09-30` when the action is
-   not found, since Alibaba's error-code table names that version for seat
-   operations), `GET /tokenplan/subscription/seat-detail?PageNo&PageSize` on
+   ModelStudio `2026-02-10` (`2023-09-30`, which Alibaba's error-code table
+   names for seat operations, is refused with `InvalidVersion`), `GET /tokenplan/subscription/seat-detail?PageNo&PageSize` on
    `alibaba_endpoint` (default `https://modelstudio.ap-southeast-1.aliyuncs.com`),
    signed with the V3 signature, ACS3-HMAC-SHA256
    ([spec](https://www.alibabacloud.com/help/en/sdk/product-overview/v3-request-structure-and-signature);
@@ -318,10 +317,21 @@ the turns and making probes unnecessary:
    "N of M Credits used; renews …", and `blocked` once the surplus is 0, until
    the cycle ends. The RAM permission is
    `modelstudio:GetSubscriptionSeatDetails` (also in the system policy
-   `AliyunTokenPlanReadOnlyAccess`, which allows much more). Alibaba documents
-   the operation under seat management; whether it lists a Personal-edition
-   plan is not stated, so an empty answer is reported on the card ("lists no
-   Token Plan seat with Credits") and the next source is used. A seat with no
+   `AliyunTokenPlanReadOnlyAccess`, which allows much more). It covers **Team
+   Edition** seats only. Checked 2026-12-05 with a valid key on an account
+   with a Personal Edition plan: `Success`, `Total` 0, on both the Singapore
+   and the Beijing endpoint, with or without `NamespaceId`, `QueryAssigned`
+   or paging. None of ModelStudio's 38 OpenAPI actions reads a Personal plan
+   (the read-only Token Plan ones, `GetSubscriptionStats`,
+   `ListSubscriptionSharedPackages`, `GetTokenPlanAccountDetail` and
+   `GetOrganizationMemberSeatStats`, are subscription or organization
+   level), and Alibaba's Personal Edition pages name only the console's My
+   Subscriptions page for its usage. `bl usage token-plan` itself reads a
+   console API (`/tokenplan/personal/api/v2/usage`) through the console
+   login, not the OpenAPI. So an empty answer is reported on the card ("the
+   AccessKey works, but Alibaba lists no Token Plan Team seat") and the next
+   source is used; the Connect check refuses such a key rather than saying
+   "Works". A seat with no
    AccessKey carries `native._display_connect` = `alibaba-accesskey`, which
    `agent-status --json` passes on as the account's `connect`.
 2. **`bl` (percentages).** Alibaba's own CLI (npm `bailian-cli`) has a
@@ -507,7 +517,8 @@ Acting endpoints:
   set the fields' `env` variables there.
 - `POST /v1/credentials/{name}` `{"values": {"key": "…"}}` checks the secret
   with one read-only call (OpenRouter `GET /api/v1/activity`; Alibaba
-  `GetSubscriptionSeatDetails`) and stores it only if that succeeds, then
+  `GetSubscriptionSeatDetails`, which must list a seat with Credits) and
+  stores it only if that succeeds, then
   re-reads the OpenCode seats and drops the cached activity → `{ok, message,
   credential}`. Refusals: 422 `invalid_key` (not a key's shape), 422
   `check_failed` (the provider's error, prefixed "Not saved:"), 501

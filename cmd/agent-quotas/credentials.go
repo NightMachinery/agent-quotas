@@ -71,6 +71,11 @@ func credentialDefs(cfg *config.Config) []credDef {
 				if err != nil {
 					return "", err
 				}
+				if _, _, ok := alibaba.PickSeat(seats, cfg.OpenCode.AlibabaSeatID); !ok {
+					// The key is valid but finds nothing to read: saying "Works"
+					// would promise figures that never come.
+					return "", errors.New(alibaba.NoSeatHelp(seats))
+				}
 				return fmt.Sprintf("Works: it reads the Token Plan (%s).", alibaba.Describe(seats)), nil
 			},
 		},

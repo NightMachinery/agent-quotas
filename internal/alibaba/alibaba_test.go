@@ -89,11 +89,6 @@ func TestSeatDetailsRefused(t *testing.T) {
 	versions := []string{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		versions = append(versions, r.Header.Get("x-acs-version"))
-		if r.Header.Get("x-acs-version") == "2026-02-10" {
-			w.WriteHeader(404)
-			w.Write([]byte(`{"Code":"InvalidAction.NotFound","Message":"not found"}`))
-			return
-		}
 		w.WriteHeader(403)
 		w.Write([]byte(`{"RequestId":"r","Code":"NotAuthorized","Message":"You are not authorized to do this operation."}`))
 	}))
@@ -103,7 +98,7 @@ func TestSeatDetailsRefused(t *testing.T) {
 	if !errors.As(err, &api) || api.Code != "NotAuthorized" || strings.Contains(err.Error(), "fake-secret") {
 		t.Fatalf("err %v", err)
 	}
-	if len(versions) != 2 || versions[1] != "2023-09-30" {
+	if len(versions) != 1 || versions[0] != "2026-02-10" {
 		t.Errorf("versions %v", versions)
 	}
 	if _, err := (Client{}).SeatDetails(context.Background()); err == nil {

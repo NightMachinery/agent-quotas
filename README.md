@@ -48,7 +48,9 @@ the secret, so it stays out of shell history and `ps`:
   ```
 
 - **Alibaba Cloud AccessKey** of a RAM user allowed only to read Token Plan
-  seats: an Alibaba Token Plan shows its exact Credits (used, total, renewal).
+  seats: a Token Plan **Team Edition** seat shows its exact Credits (used,
+  total, renewal). A Personal Edition plan has no AccessKey API (Alibaba
+  shows its usage only in the console), so for it use the `bl` CLI below.
   In the international RAM console (ram.console.alibabacloud.com), create a
   user with OpenAPI access only and save its AccessKey; create a policy (JSON)
   allowing `modelstudio:GetSubscriptionSeatDetails` on `*` and grant it to the

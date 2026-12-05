@@ -25,10 +25,13 @@ const (
 const DefaultEndpoint = "https://modelstudio.ap-southeast-1.aliyuncs.com"
 
 const (
-	action      = "GetSubscriptionSeatDetails"
-	seatPath    = "/tokenplan/subscription/seat-detail"
+	action   = "GetSubscriptionSeatDetails"
+	seatPath = "/tokenplan/subscription/seat-detail"
+	// version is the only one the action answers to: 2023-09-30, which
+	// Alibaba's error-code table names for seat operations, is refused with
+	// InvalidVersion on both the Singapore and the Beijing endpoint
+	// (checked 2026-12-05).
 	version     = "2026-02-10"
-	altVersion  = "2023-09-30" // the error-code table names it for seat operations
 	pageSize    = 50
 	maxPages    = 10
 	maxErrorLen = 240
@@ -77,6 +80,21 @@ func Describe(seats []Seat) string {
 	return fmt.Sprintf("%s, %d with a Credits cycle", n, withCredits)
 }
 
+// NoSeatHelp says why a valid AccessKey reads no Credits: the seat API
+// covers Token Plan Team Edition seats only, and a Personal Edition plan has
+// no AccessKey API (its usage is in the console, and in the bl CLI once it
+// is signed in to the console).
+func NoSeatHelp(seats []Seat) string {
+	what := "lists no Token Plan seat for this account"
+	if len(seats) > 0 {
+		what = "lists " + Describe(seats) + ", none with a current Credits cycle"
+	}
+	return "the key is valid, but Alibaba " + what + ". Exact Credits come only from " +
+		"Token Plan Team Edition seats; a Personal Edition plan has no AccessKey API. " +
+		"For a Personal plan, install Alibaba's bl CLI (npm i -g bailian-cli) and sign it in with " +
+		"bl auth login --oauth --console-site international: agent-quotas then reads the console's usage percentage"
+}
+
 // APIError is Alibaba's refusal: its code and message, never the key.
 type APIError struct {
 	Status  int
@@ -112,15 +130,8 @@ func (c Client) SeatDetails(ctx context.Context) ([]Seat, error) {
 		return nil, errors.New("no Alibaba AccessKey")
 	}
 	var seats []Seat
-	ver := version
 	for page := 1; page <= maxPages; page++ {
-		items, total, err := c.page(ctx, ver, page)
-		var api *APIError
-		if page == 1 && ver == version && errors.As(err, &api) &&
-			(api.Code == "InvalidAction.NotFound" || api.Code == "InvalidVersion") {
-			ver = altVersion
-			items, total, err = c.page(ctx, ver, page)
-		}
+		items, total, err := c.page(ctx, version, page)
 		if err != nil {
 			return nil, err
 		}

@@ -141,3 +141,29 @@ func TestCredentialsWithoutKeychain(t *testing.T) {
 		t.Errorf("%d %v", status, out)
 	}
 }
+
+// A valid Alibaba AccessKey on an account with no Token Plan Team seat (a
+// Personal plan) is not "Works": the check says why, and nothing is saved.
+func TestAlibabaCheckNoSeat(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"Success":true,"Data":{"Items":[],"Total":0,"PageNo":1,"PageSize":50}}`))
+	}))
+	t.Cleanup(api.Close)
+	cfg, err := config.Load(t.TempDir() + "/none.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.OpenCode.AlibabaEndpoint = api.URL
+	for _, d := range credentialDefs(cfg) {
+		if d.Name != "alibaba-accesskey" {
+			continue
+		}
+		msg, err := d.Check(context.Background(), map[string]string{"id": "LTAIfakefakefake", "secret": "fakesecretfakesecret"})
+		if err == nil || strings.Contains(msg, "Works") ||
+			!strings.Contains(err.Error(), "key is valid") || !strings.Contains(err.Error(), "Personal") {
+			t.Fatalf("check on 0 seats: %q, %v", msg, err)
+		}
+		return
+	}
+	t.Fatal("no alibaba-accesskey credential")
+}
