@@ -36,6 +36,7 @@ type Turn struct {
 	Model    string  `json:"model"`
 	// Outcome is "ok", "quota" (failed on a limit), "error" (any other
 	// failure, which says nothing about quota) or "open" (no result yet).
+	// LastTurn also reports "interrupted": the user stopped the turn.
 	Outcome     string  `json:"outcome"`
 	ErrorType   string  `json:"error_type,omitempty"`
 	Status      int     `json:"status,omitempty"`
@@ -143,13 +144,19 @@ WHERE session_id = '%s' AND type IN ('idle','user','assistant') ORDER BY seq DES
 			case "succeeded":
 				t.Outcome = "ok"
 			default:
-				t.Outcome = "error" // interrupted
+				t.Outcome = "interrupted"
+			}
+			if t.ErrorType == "aborted" {
+				t.Outcome = "interrupted"
 			}
 			return t, true, nil
 		case "assistant":
 			t := turnOf(r)
 			if t.Outcome == "open" {
 				return Turn{}, false, nil
+			}
+			if t.ErrorType == "aborted" {
+				t.Outcome = "interrupted"
 			}
 			return t, true, nil
 		}
