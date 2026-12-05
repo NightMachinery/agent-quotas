@@ -34,8 +34,9 @@ model (from OpenCode's own database; `--json` for the dashboard's plots).
 
 Two optional keys show more. The easy way is the agent-desk dashboard: its
 Spend page has a Connect button for each, which opens the page that creates
-the key, checks the key you paste with one read-only call, and stores it in
-the Keychain. By hand, `-w` last with no value makes `security` prompt for
+the key, has agent-quotas check it with one read-only call, and stores it in
+the Keychain of the hub desk's machine, whichever desk you use (desks in
+sync forward it there; with no hub, the desk's own machine). By hand, `-w` last with no value makes `security` prompt for
 the secret, so it stays out of shell history and `ps`:
 
 - **OpenRouter management key** (create one at
