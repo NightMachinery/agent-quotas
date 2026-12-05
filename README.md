@@ -29,6 +29,9 @@ agent-quotas status             # from the daemon's cache
 deus agent-quotas status claude:work   # deusvult=y: force a fresh read of that account only
 ```
 
+`agent-quotas spend` sums what OpenCode's calls cost per day, provider and
+model (from OpenCode's own database; `--json` for the dashboard's plots).
+
 `agent-quotas status --json` is the versioned document other programs should
 read. The old reports keep their shapes as subcommands, so a caller can switch
 by changing the command name: `claude-code-usage`, `codex-status`,

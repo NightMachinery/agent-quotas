@@ -378,6 +378,18 @@ Read endpoints:
 - `GET /v1/accounts/{id}[?refresh=1]` → `{schema_version, generated_at, account: Snapshot}`
 - `GET /v1/transitions?since=EPOCH` → `{schema_version, transitions: [...]}`
 - `GET /v1/continue` → every registration, Paseo and native, with its status
+- `GET /v1/spend[?days=N]` (1 to 120, default 30) →
+  `{schema_version, generated_at, days, since, timezone, source, error?,
+  rows: [{date, provider, model, calls, cost, input_tokens, output_tokens,
+  reasoning_tokens, cache_read_tokens, cache_write_tokens}], seats: [{id,
+  name, label, verdict, credit}]}`: OpenCode's calls summed per local day
+  (`since` is the first), provider and model, from OpenCode's database
+  (cached a minute), and every OpenCode seat's current credit. `cost` is
+  what OpenCode recorded per call: for OpenRouter the cost the API reported
+  (it matches the key's `usage_daily`), 0 for a flat-rate plan, whose tokens
+  are then the measure. Calls made outside OpenCode on this machine are not
+  in it; the seats' `credit.spent_*` are account-wide. OpenRouter's own
+  per-day history (`/api/v1/activity`) needs a management key.
 
 Acting endpoints:
 
