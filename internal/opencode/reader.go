@@ -391,7 +391,13 @@ func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, now time.
 			Family: w.Family, Window: w.Window})
 	}
 	if c := s.Credit; c != nil {
-		n.Notes = append(n.Notes, [2]string{"info", fmt.Sprintf("credit left: $%.2f of $%.2f", c.Remaining, c.Total)})
+		// The header's tier slot, so the balance is the first thing read.
+		n.Tier = model.S(fmt.Sprintf("$%.2f credit left", c.Remaining))
+		note := fmt.Sprintf("credit left: $%.2f of $%.2f", c.Remaining, c.Total)
+		if c.SpentToday != nil && c.SpentMonth != nil {
+			note += fmt.Sprintf("; spent $%.2f today, $%.2f this month (UTC)", *c.SpentToday, *c.SpentMonth)
+		}
+		n.Notes = append(n.Notes, [2]string{"info", note})
 	}
 	for _, r := range s.BlockedReasons {
 		n.Notes = append(n.Notes, [2]string{"alarm", r})
