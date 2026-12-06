@@ -21,7 +21,8 @@ const continueUsage = `usage: agent-quotas continue on|off|status [PASEO_AGENT_I
        agent-quotas continue stopped [--usable] [--home DIR]
        agent-quotas continue check [PASEO_AGENT_ID|SCOPE]
 
-Inside a Paseo agent (PASEO_AGENT_ID set) or given an agent UUID, on/off/status
+Inside a Paseo agent (PASEO_AGENT_ID set, or an OpenCode agent that
+"agent-desk whoami --paseo-id" names) or given an agent UUID, on/off/status
 act on that Paseo agent; otherwise on the native Claude Code, Codex or
 Antigravity session this shell belongs to.
 
@@ -58,7 +59,7 @@ func cmdContinue(ctx context.Context, args []string) int {
 	eng := paseo.New(cfg, quotaAdapter{cfg: cfg, snap: daemonSnapshots, maxAge: engineQuotaMaxAge})
 	paseoTarget := target
 	if paseoTarget == "" {
-		paseoTarget = os.Getenv("PASEO_AGENT_ID")
+		paseoTarget = ownPaseoID() // an OpenCode agent's too
 	}
 	isPaseo := paseoTarget != "" && (target == "" || uuidRE.MatchString(target))
 

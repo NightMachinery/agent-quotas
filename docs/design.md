@@ -845,8 +845,13 @@ The daemon instead acts on the observed transition:
   gate uses transcript recency as well as any per-session hook mark.
 
 Registration commands (`agent-quotas continue on|off|status|list`) inside a
-Paseo agent (`PASEO_AGENT_ID`) register that agent with the Paseo engine;
-otherwise they register the native session from the same environment variables
+Paseo agent register that agent with the Paseo engine. The agent is
+`PASEO_AGENT_ID`, or, in an OpenCode agent's shell, which has none (Paseo
+runs one OpenCode server for all of them), what `agent-desk whoami
+--paseo-id` prints: agent-desk maps `OPENCODE_SESSION_ID` to the agent
+through Paseo's records, and is the only place that lookup lives. Outside
+Paseo they
+register the native session from the same environment variables
 the shell used (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_CONFIG_DIR`, `CODEX_THREAD_ID`,
 `CODEX_HOME`, `ANTIGRAVITY_CONVERSATION_ID`, `TMUX_PANE`). `agent-quotas hook
 claude|agy [PANE]` reads the hook payload on stdin and kicks the daemon.
@@ -1159,7 +1164,8 @@ Cache actions return 503 `keeper_disabled` while the keeper is disabled.
   `failed`/`canceled` the desk should still deliver (the message matters more
   than the compaction) and say so.
 
-CLI (same calls, daemon required; the id defaults to `PASEO_AGENT_ID`, and
+CLI (same calls, daemon required; the id defaults to this session's Paseo
+agent, found as for `continue` above, and
 `set_by` is `agent` then, else `cli`; `keep status` with no id at all lists
 the agents with a file):
 `agent-quotas keep status [id] [--all] [--json]`,

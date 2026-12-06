@@ -132,7 +132,8 @@ const keepUsage = `usage: agent-quotas keep status [AGENT_ID] [--all] [--json] [
        agent-quotas keep compact [AGENT_ID] [--wait]
 
 The keeper's cache policy for idle Paseo agents. AGENT_ID defaults to
-PASEO_AGENT_ID (status with neither lists the agents with a file; --all adds
+this session's Paseo agent (PASEO_AGENT_ID, or for an OpenCode agent what
+"agent-desk whoami --paseo-id" says; status with neither lists the agents with a file; --all adds
 every agent Paseo lists). Needs the daemon.`
 
 func cmdKeep(ctx context.Context, args []string) int {
@@ -153,8 +154,8 @@ func cmdKeep(ctx context.Context, args []string) int {
 	id, setBy := "", "cli"
 	if len(pos) == 2 {
 		id = pos[1]
-	} else if env := os.Getenv("PASEO_AGENT_ID"); env != "" {
-		id, setBy = env, "agent"
+	} else if own := ownPaseoID(); own != "" { // an OpenCode agent's too
+		id, setBy = own, "agent"
 	}
 	q := url.Values{}
 	if *home != "" {
