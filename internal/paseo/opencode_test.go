@@ -53,6 +53,16 @@ func TestOpenCodeIdentityAndFailure(t *testing.T) {
 	if err != nil || f1 == "" {
 		t.Fatalf("quota failure not seen: %q %v", f1, err)
 	}
+	// Paseo may mark the agent error, with the provider's wording in
+	// lastError, which QuotaError does not match: the database still says.
+	errored := Obj("id", "a1", "provider", "opencode", "lastStatus", "error",
+		"lastError", "This request requires more credits, or fewer max_tokens.",
+		"persistence", Obj("provider", "opencode", "sessionId", "ses_abc123"))
+	e.openCodeRunner = sqlRunner{`[{"type":"assistant","id":"msg_1","session_id":"ses_abc123",
+"etype":"provider.quota","estatus":402,"emsg":"This request requires more credits, or fewer max_tokens."}]`}
+	if f, err := e.failureOf(Obj("Status", "error"), errored, Obj("agent", AgentOpenCode, "native_home", data), home); err != nil || f == "" {
+		t.Fatalf("an OpenCode agent in error on a limit: %q %v", f, err)
+	}
 	e.openCodeRunner = sqlRunner{`[{"type":"idle","outcome":"succeeded","id":"evt_2","session_id":"ses_abc123"}]`}
 	if f, _ := e.failureOf(Obj("Status", "idle"), record, Obj("agent", AgentOpenCode, "native_home", data), home); f != "" {
 		t.Errorf("a successful turn is a failure: %q", f)

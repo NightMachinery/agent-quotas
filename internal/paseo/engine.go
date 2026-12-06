@@ -343,16 +343,22 @@ func (e *Engine) pollStatus(ctx context.Context, batch *PollListing, state, bind
 // home is the agent's Paseo home.
 func (e *Engine) failureOf(snapshot, record *Object, binding *Object, home string) (string, error) {
 	status, _ := snapshot.String("Status")
+	id := identityOf(binding)
+	// An OpenCode turn that failed on a limit leaves Paseo's agent idle, or
+	// in error with the provider's own wording in lastError ("Your
+	// token-plan 1-month quota has been exhausted", "This request requires
+	// more credits"), which QuotaError does not know: OpenCode's database
+	// says (openCodeLimitFailure).
+	openCodeError := status == "error" && id.Agent == AgentOpenCode
 	// Idle runtime cleanup reports the persisted agent as closed. Its last
 	// quota failure still counts; loading the runtime is not a new turn.
 	if status == "error" || status == "closed" {
 		failure := quotaFailure(record)
-		if failure != "" || status == "error" {
+		if failure != "" || (status == "error" && !openCodeError) {
 			return failure, nil
 		}
 	}
-	id := identityOf(binding)
-	if (status != "idle" && status != "closed") || truthy(record.Value("archivedAt")) {
+	if (status != "idle" && status != "closed" && !openCodeError) || truthy(record.Value("archivedAt")) {
 		return "", nil
 	}
 	switch id.Agent {
