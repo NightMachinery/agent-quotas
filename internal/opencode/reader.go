@@ -121,8 +121,9 @@ type Native struct {
 	Credit         *model.Credit `json:"credit,omitempty"`
 	// Probe is the probing of LastTurn's quota failure (turns seats).
 	Probe *ProbeState `json:"probe,omitempty"`
-	// Connect names a credential the dashboard's Connect dialog can add
-	// to show more of this seat (ConnectAlibaba); "" when none is missing.
+	// Connect names what would show more of this seat on its card: a
+	// credential the dashboard's Connect dialog adds (ConnectAlibaba), or
+	// the CLI sign-in (LoginAlibabaCLI); "" when nothing is missing.
 	Connect string `json:"_display_connect,omitempty"`
 	// Credentials names every credential that shows more of this seat,
 	// present or not: the dashboard puts a Connect button on its tile.
@@ -232,7 +233,9 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 			windows, ok, err := r.readPlanUsage(ctx)
 			switch {
 			case ok:
-				// The plan's own reading: no need to guess from turns or probe.
+				// The plan's own reading: no need to guess from turns or
+				// probe, nor to suggest a key (which reads Team seats only).
+				connect = ""
 				applyPlanUsage(&snap, windows)
 				if last != nil && last.Outcome == "ok" {
 					snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
@@ -242,7 +245,8 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
 					Text: "Alibaba's CLI returned no usage for this plan"})
 			case errors.Is(err, errBlSignedOut):
-				login = LoginAlibabaCLI
+				// Signing bl in is what shows the usage; it outranks the key.
+				login, connect = LoginAlibabaCLI, LoginAlibabaCLI
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
 					Text: "Alibaba's CLI is signed out, so the plan's usage is unknown; judging by OpenCode's calls. Sign it in: " +
 						"the Spend page's Sign in button, or bl auth login --oauth --console-site international"})

@@ -100,7 +100,7 @@ func TestTokenPlanSeatReadsPlanUsage(t *testing.T) {
 	bl.err, bl.signedOut = nil, true
 	s = read()
 	var n Native
-	if err := json.Unmarshal(s.Native, &n); err != nil || n.Login != LoginAlibabaCLI || s.Source != SourceTurns ||
+	if err := json.Unmarshal(s.Native, &n); err != nil || n.Login != LoginAlibabaCLI || n.Connect != LoginAlibabaCLI || s.Source != SourceTurns ||
 		len(s.Notes) == 0 || !strings.Contains(s.Notes[0].Text, "signed out") {
 		t.Errorf("signed out: login %q, %s %+v", n.Login, s.Source, s.Notes)
 	}
@@ -109,5 +109,9 @@ func TestTokenPlanSeatReadsPlanUsage(t *testing.T) {
 	installed, bl.called = false, 0
 	if s = read(); s.Source != SourceTurns || bl.called != 0 {
 		t.Errorf("no bl: %s, %d calls", s.Source, bl.called)
+	}
+	// With no bl, the card still suggests the AccessKey.
+	if n = (Native{}); json.Unmarshal(s.Native, &n) != nil || n.Connect != ConnectAlibaba || n.Login != "" {
+		t.Errorf("no bl: connect %q, login %q", n.Connect, n.Login)
 	}
 }

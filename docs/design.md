@@ -332,9 +332,10 @@ the turns and making probes unnecessary:
    login, not the OpenAPI. So an empty answer is reported on the card ("the
    AccessKey works, but Alibaba lists no Token Plan Team seat") and the next
    source is used; the Connect check refuses such a key rather than saying
-   "Works". A seat with no
-   AccessKey carries `native._display_connect` = `alibaba-accesskey`, which
-   `agent-status --json` passes on as the account's `connect`.
+   "Works". `native._display_connect` names what the card should
+   suggest, and `agent-status --json` passes it on as the account's
+   `connect`: `alibaba-cli` while bl is signed out, nothing while bl reads
+   the plan, and `alibaba-accesskey` only when there is no bl and no key.
 2. **`bl` (percentages).** Alibaba's own CLI (npm `bailian-cli`) has a
    documented command, `bl usage token-plan --output json`
    ([docs](https://www.alibabacloud.com/help/en/model-studio/cli/usage-quota)),

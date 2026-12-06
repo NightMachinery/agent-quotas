@@ -72,9 +72,10 @@ func TestTokenPlanSeatReadsCredits(t *testing.T) {
 	if s, _ = read(); s.Verdict != model.Blocked || s.BlockedUntil == nil || *s.BlockedUntil != 1798592000 {
 		t.Errorf("used up: %s until %v", s.Verdict, s.BlockedUntil)
 	}
-	// No AccessKey: bl's reading, and the card offers to connect one.
+	// No AccessKey: bl's reading, and no key suggested (it reads Team
+	// seats only, and bl already shows the usage).
 	delete(store, "aq.secret")
-	if s, n = read(); s.Source != SourcePlanUsage || n.Connect != ConnectAlibaba {
+	if s, n = read(); s.Source != SourcePlanUsage || n.Connect != "" {
 		t.Errorf("no key: %s, connect %q", s.Source, n.Connect)
 	}
 	if credits(1234567) != "1,234,567" || credits(999) != "999" {
