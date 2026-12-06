@@ -63,7 +63,8 @@ the secret, so it stays out of shell history and `ps`:
 
   Without it, the plan's usage percentages come from Alibaba's CLI when it is
   installed and signed in (`npm install -g bailian-cli`, then
-  `bl auth login --oauth --console-site international`), and without that, a
+  `bl auth login --oauth --console-site international`, or the Sign in
+  button on agent-desk's Spend page), and without that, a
   blocked plan is probed with a one-token request now and then until its quota
   is back.
 

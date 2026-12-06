@@ -130,7 +130,15 @@ type Native struct {
 	// SeatNotice says why a connected AccessKey gives no exact Credits (no
 	// Team seat, or Alibaba's refusal), for the Spend page's tile.
 	SeatNotice string `json:"_seat_notice,omitempty"`
+	// Login names a sign-in that would show this seat's own usage
+	// (LoginAlibabaCLI): the dashboard's tile offers it.
+	Login string `json:"_login,omitempty"`
 }
+
+// LoginAlibabaCLI is the sign-in a Token Plan seat needs for its usage when
+// Alibaba's CLI is installed but signed out; agent-desk runs it as
+// bl auth login --oauth --console-site international.
+const LoginAlibabaCLI = "alibaba-cli"
 
 // ConnectOpenRouter is the credential that widens an OpenRouter seat's
 // spend history to the whole account: a management key.
@@ -181,6 +189,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 	var probe *ProbeState
 	var connect string // a credential that would show more
 	var seatNotice string
+	var login string // a sign-in that would show more
 	switch p.Kind {
 	case KindOpenRouter:
 		if err := r.readOpenRouter(ctx, p, &snap, last, prev, now); err != nil {
@@ -232,6 +241,11 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 			case err == nil:
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
 					Text: "Alibaba's CLI returned no usage for this plan"})
+			case errors.Is(err, errBlSignedOut):
+				login = LoginAlibabaCLI
+				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
+					Text: "Alibaba's CLI is signed out, so the plan's usage is unknown; judging by OpenCode's calls. Sign it in: " +
+						"the Spend page's Sign in button, or bl auth login --oauth --console-site international"})
 			case !errors.Is(err, errNoBl):
 				snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
 					Text: "Plan usage unreadable (" + err.Error() + "); judging by OpenCode's calls"})
@@ -242,7 +256,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		}
 		probe = r.readTurns(ctx, p, &snap, last, prev, now)
 	}
-	snap.Native = nativeRow(p, snap, last, prev, probe, connect, seatNotice)
+	snap.Native = nativeRow(p, snap, last, prev, probe, connect, seatNotice, login)
 	return snap, nil
 }
 
@@ -496,9 +510,10 @@ func shortMessage(t Turn) string {
 	return msg
 }
 
-func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState, connect, seatNotice string) json.RawMessage {
+func nativeRow(p Provider, s model.Snapshot, last *Turn, prev *Native, probe *ProbeState, connect, seatNotice, login string) json.RawMessage {
 	n := Native{Account: p.ID, Label: p.Label, DisplayName: p.Label, Error: s.Error, Buckets: []bucket{}, Notes: [][2]string{},
-		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe, Connect: connect, SeatNotice: seatNotice}
+		Kind: p.Kind, Verdict: s.Verdict, LastTurn: last, Credit: s.Credit, Tier: s.Plan, Probe: probe, Connect: connect, SeatNotice: seatNotice,
+		Login: login}
 	switch {
 	case p.Kind == KindOpenRouter:
 		n.Credentials = []string{ConnectOpenRouter}

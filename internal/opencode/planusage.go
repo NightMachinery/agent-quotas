@@ -105,6 +105,13 @@ func IsTokenPlan(p Provider) bool {
 // errNoBl means bl is not installed (or is turned off): not an error to show.
 var errNoBl = errors.New("bl is not installed")
 
+// errBlSignedOut means bl has no console login: the user can sign it in
+// (LoginAlibabaCLI).
+var errBlSignedOut = errors.New("Alibaba's CLI (bl) is not signed in")
+
+// blAuthExit is bl's exit code for a missing or expired login.
+const blAuthExit = 3
+
 // readPlanUsage runs bl. Its account is bl's own login, so it reads the
 // plan of whoever signed bl in on this machine.
 func (r *Reader) readPlanUsage(ctx context.Context) ([]PlanWindow, bool, error) {
@@ -119,6 +126,19 @@ func (r *Reader) readPlanUsage(ctx context.Context) ([]PlanWindow, bool, error) 
 	res, err := r.runner.Run(ctx, procx.Cmd{Argv: []string{path, "usage", "token-plan", "--output", "json"},
 		Timeout: 30 * time.Second})
 	if err != nil {
+		// bl puts its error on stdout, as JSON, under --output json.
+		var e struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(res.Stdout, &e) == nil && e.Error.Message != "" {
+			if e.Error.Code == blAuthExit {
+				return nil, false, fmt.Errorf("%w: %s", errBlSignedOut, clipText(e.Error.Message))
+			}
+			return nil, false, fmt.Errorf("bl usage token-plan: %s", clipText(e.Error.Message))
+		}
 		msg := strings.TrimSpace(string(res.Stderr))
 		if msg == "" {
 			msg = err.Error()

@@ -2,7 +2,9 @@ package opencode
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,15 +14,21 @@ import (
 
 // blRunner answers bl's usage command and passes sqlite3 to the fake DB.
 type blRunner struct {
-	db     *fakeSQL
-	out    string
-	err    error
-	called int
+	db  *fakeSQL
+	out string
+	err error
+	// signedOut answers as bl does with no console login.
+	signedOut bool
+	called    int
 }
 
 func (b *blRunner) Run(ctx context.Context, c procx.Cmd) (procx.Result, error) {
 	if len(c.Argv) > 2 && c.Argv[1] == "usage" && c.Argv[2] == "token-plan" {
 		b.called++
+		if b.signedOut {
+			return procx.Result{ExitCode: 3, Stdout: []byte(`{"error":{"code":3,"message":"No console access token found.","hint":"Run bl auth login --console."}}`)},
+				errors.New("exit status 3")
+		}
 		if b.err != nil {
 			return procx.Result{ExitCode: 1, Stderr: []byte("Not logged in. Run bl auth login\nmore")}, b.err
 		}
@@ -88,6 +96,15 @@ func TestTokenPlanSeatReadsPlanUsage(t *testing.T) {
 	if s.Verdict != model.Blocked || s.Source != SourceTurns || len(s.Notes) == 0 || s.Notes[0].Severity != model.Warning {
 		t.Errorf("bl failing: %s %s %+v", s.Verdict, s.Source, s.Notes)
 	}
+	// Signed out: the seat asks for the CLI's sign-in.
+	bl.err, bl.signedOut = nil, true
+	s = read()
+	var n Native
+	if err := json.Unmarshal(s.Native, &n); err != nil || n.Login != LoginAlibabaCLI || s.Source != SourceTurns ||
+		len(s.Notes) == 0 || !strings.Contains(s.Notes[0].Text, "signed out") {
+		t.Errorf("signed out: login %q, %s %+v", n.Login, s.Source, s.Notes)
+	}
+	bl.signedOut = false
 	// Not installed: the turns, silently.
 	installed, bl.called = false, 0
 	if s = read(); s.Source != SourceTurns || bl.called != 0 {

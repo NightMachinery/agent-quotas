@@ -343,8 +343,10 @@ the turns and making probes unnecessary:
    `hasQuotaData`. When `bl_binary` is on the daemon's PATH, each read runs it
    and its windows become the seat's (blocked while one is used up, until its
    reset). It reads the plan of whoever signed it in on that machine
-   (`bl auth login --oauth --console-site international`). If it fails (not
-   signed in), the turns decide, with a warning note.
+   (`bl auth login --oauth --console-site international`). If it fails, the
+   turns decide, with a warning note. When bl says it has no login (its
+   auth exit code, 3), the seat also carries `login: "alibaba-cli"`, and
+   agent-desk's Spend tile offers a Sign in button that runs that login.
 3. **OpenCode's turns and probes**, as above and below.
 
 No Credit figure is ever estimated: Alibaba publishes no per-model Credit
