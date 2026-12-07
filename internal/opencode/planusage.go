@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,14 +127,16 @@ func (r *Reader) readPlanUsage(ctx context.Context) ([]PlanWindow, bool, error) 
 	res, err := r.runner.Run(ctx, procx.Cmd{Argv: []string{path, "usage", "token-plan", "--output", "json"},
 		Timeout: 30 * time.Second})
 	if err != nil {
-		// bl puts its error on stdout, as JSON, under --output json.
+		// bl prints its error as JSON on stderr under --output json (stdout
+		// is read too, in case that changes).
 		var e struct {
 			Error struct {
 				Code    int    `json:"code"`
 				Message string `json:"message"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(res.Stdout, &e) == nil && e.Error.Message != "" {
+		if (json.Unmarshal(bytes.TrimSpace(res.Stderr), &e) == nil || json.Unmarshal(bytes.TrimSpace(res.Stdout), &e) == nil) &&
+			e.Error.Message != "" {
 			if e.Error.Code == blAuthExit {
 				return nil, false, fmt.Errorf("%w: %s", errBlSignedOut, clipText(e.Error.Message))
 			}

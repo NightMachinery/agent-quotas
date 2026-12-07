@@ -26,7 +26,7 @@ func (b *blRunner) Run(ctx context.Context, c procx.Cmd) (procx.Result, error) {
 	if len(c.Argv) > 2 && c.Argv[1] == "usage" && c.Argv[2] == "token-plan" {
 		b.called++
 		if b.signedOut {
-			return procx.Result{ExitCode: 3, Stdout: []byte(`{"error":{"code":3,"message":"No console access token found.","hint":"Run bl auth login --console."}}`)},
+			return procx.Result{ExitCode: 3, Stderr: []byte(`{"error":{"code":3,"message":"No console access token found.","hint":"Run bl auth login --console."}}` + "\n")},
 				errors.New("exit status 3")
 		}
 		if b.err != nil {
