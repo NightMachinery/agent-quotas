@@ -448,6 +448,14 @@ JSON-RPC, as `codex_status.py` does, including the refresh-token recovery from
 `auth_backup_dir`. Account discovery (which `auth_<alias>.json` files exist,
 which one `auth.json` matches) runs before every poll round of a Codex home.
 
+A token the app-server refreshes inside its isolated copy is saved back
+(`saveRefreshed`): a Codex refresh token works once, so dropping the refreshed
+copy would leave the stored login holding a spent token, and the next process
+to refresh from it would fail with "refresh token was already used". The copy
+replaces the snapshot, and the live `auth.json` when it is the same login,
+only where the file still holds the bytes the copy started from and both
+name the same account.
+
 ## Forced refresh (`deus`)
 
 - API: `?refresh=1` on a read, or `POST /v1/refresh`. Only the accounts the
@@ -1259,7 +1267,7 @@ differs:
 - Codex: `swap` is not ported (it rewrites `auth.json`; it stays in the old
   tool). Single-auth `--no-all` output names the active snapshot instead of
   `active`/`auth.json`. Tokens the app-server refreshes inside the isolated
-  temporary home are discarded, as the Python did.
+  temporary home are saved back (see Codex above); the Python discarded them.
 - Antigravity: the slow path runs unforced at most once per `slow_fallback_s`
   (an hour) for an account whose cache has nothing; a cached window whose reset
   has passed no longer blocks and marks the reading stale. Only agy's TUI

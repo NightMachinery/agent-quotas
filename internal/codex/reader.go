@@ -5,11 +5,12 @@
 // Each auth snapshot (auth_<alias>.json in a CODEX_HOME, plus the bare
 // auth.json when it matches no snapshot) is one account. A read copies the
 // snapshot into a temporary CODEX_HOME, so the app-server never touches the
-// real one; whatever it writes there (a refreshed token) is discarded with
-// the directory, exactly as the Python does. The one write back is the
-// refresh-token recovery: when the snapshot's refresh token was already used,
-// a newer auth with the same identity from auth_backup_dir is tried, and on
-// success copied over the snapshot.
+// real one. What it writes there is dropped with the directory, except a
+// token refresh of the same login: refresh tokens work once, so that is
+// saved back (saveRefreshed). The other write back is the refresh-token
+// recovery: when the snapshot's refresh token was already used, a newer auth
+// with the same identity from auth_backup_dir is tried, and on success
+// copied over the snapshot.
 package codex
 
 import (
@@ -178,8 +179,10 @@ func (r *Reader) backupDir() string {
 type readResult struct {
 	status authStatus
 	// refreshedDiscarded: the isolated app-server rewrote auth.json (it
-	// refreshed the token) and the copy was dropped, as the Python does.
+	// refreshed the token) and the copy could not be kept (saveRefreshed).
 	refreshedDiscarded bool
+	// refreshedSaved: the files the refreshed auth replaced.
+	refreshedSaved []string
 }
 
 // gatherForAuthFile is gather_status_for_auth_file.
@@ -198,7 +201,16 @@ func (r *Reader) gatherForAuthFile(ctx context.Context, src authSource, authFile
 		return readResult{}, err
 	}
 	after, ok := fileBytes(filepath.Join(tmp, "auth.json"))
-	res := readResult{refreshedDiscarded: ok && string(after) != string(before)}
+	res := readResult{}
+	if ok && string(after) != string(before) {
+		// The live login too, when it is this same login (the active account).
+		saved, err := saveRefreshed(before, after, authFile, filepath.Join(configHome, "auth.json"))
+		if err != nil {
+			return readResult{}, fmt.Errorf("saving the refreshed login: %w", err)
+		}
+		res.refreshedSaved = saved
+		res.refreshedDiscarded = len(saved) == 0
+	}
 	res.status = buildSuccessStatus(src, sess, authFile, recovered)
 	return res, nil
 }
@@ -368,7 +380,15 @@ func (r *Reader) snapshot(ref model.AccountRef, res readResult, now time.Time) m
 	fillSnapshot(&snap, st, d, now)
 	if res.refreshedDiscarded {
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Warning,
-			Text: "app-server rewrote auth.json in the isolated copy (token refresh); the copy was discarded, as codex_status.py does"})
+			Text: "app-server rewrote auth.json in the isolated copy (token refresh), but it could not be saved back: another identity, or the login changed meanwhile"})
+	}
+	if len(res.refreshedSaved) > 0 {
+		var names []string
+		for _, p := range res.refreshedSaved {
+			names = append(names, homeRelative(p, r.home()))
+		}
+		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info,
+			Text: "token refreshed during the read; saved to " + strings.Join(names, ", ")})
 	}
 	return snap
 }

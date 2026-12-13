@@ -609,3 +609,69 @@ func buildIdentity(rateLimits, accountResult, rateResult, claims *obj, authFile 
 	}
 	return id
 }
+
+// saveRefreshed keeps a token refresh made in an isolated CODEX_HOME. A
+// Codex refresh token works once: after the isolated app-server spends it,
+// the stored login still holds it, and the next process to refresh from it
+// fails with "refresh token was already used". So the refreshed auth (after)
+// replaces each target that still holds the bytes the copy started from
+// (before), provided both name the same account. It returns the targets
+// replaced; none when the identity differs or is unknown.
+func saveRefreshed(before, after []byte, targets ...string) ([]string, error) {
+	if bytes.Equal(before, after) {
+		return nil, nil
+	}
+	b, errB := parseJSON(before)
+	a, errA := parseJSON(after)
+	if errB != nil || errA != nil {
+		return nil, nil
+	}
+	bo, _ := b.(*obj)
+	ao, _ := a.(*obj)
+	kb, ka := authIdentityKey(bo), authIdentityKey(ao)
+	if len(kb) == 0 || strings.Join(kb, "\x00") != strings.Join(ka, "\x00") || authRefreshToken(ao) == "" {
+		return nil, nil
+	}
+	var saved []string
+	seen := map[string]bool{}
+	for _, target := range targets {
+		if target == "" || seen[target] {
+			continue
+		}
+		seen[target] = true
+		cur, ok := fileBytes(target)
+		if !ok || !bytes.Equal(cur, before) {
+			continue // gone, or changed by someone else meanwhile: theirs is newer
+		}
+		if err := writeAuthAtomic(target, after); err != nil {
+			return saved, err
+		}
+		saved = append(saved, target)
+	}
+	return saved, nil
+}
+
+// writeAuthAtomic replaces target with data through a rename, keeping its mode.
+func writeAuthAtomic(target string, data []byte) error {
+	mode := os.FileMode(0o600)
+	if st, err := os.Stat(target); err == nil {
+		mode = st.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".auth.*.json")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(name, mode); err != nil {
+		return err
+	}
+	return os.Rename(name, target)
+}

@@ -495,3 +495,48 @@ func TestSnapshotFromNative(t *testing.T) {
 		t.Errorf("verdict = %s label = %s", s.Verdict, s.Label)
 	}
 }
+
+// A token refresh in the isolated copy is saved back to the snapshot and to
+// the live login it equals; a snapshot changed meanwhile is left alone.
+func TestReadSavesRefreshedLogin(t *testing.T) {
+	e := setup(t)
+	old := authJSON(t, "r1", "2026-09-01T00:00:00Z")
+	fresh := authJSON(t, "r2", "2026-09-10T00:00:00Z")
+	write(t, filepath.Join(e.codexHome, "auth.json"), old)
+	write(t, filepath.Join(e.codexHome, "auth_alpha.json"), old)
+	l := &fakeLauncher{respond: func(home string) (func(string, *obj) []string, string) {
+		_ = os.WriteFile(filepath.Join(home, "auth.json"), []byte(fresh), 0o600)
+		return okHandler(rateTwoWindows), ""
+	}}
+	r := newTestReader(e, l)
+	refs, _ := r.Accounts(context.Background())
+	s, err := r.Read(context.Background(), refs[0], model.ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"auth_alpha.json", "auth.json"} {
+		if b, _ := os.ReadFile(filepath.Join(e.codexHome, name)); string(b) != fresh {
+			t.Errorf("%s not saved: %s", name, b)
+		}
+	}
+	var notes []string
+	for _, n := range s.Notes {
+		notes = append(notes, n.Text)
+	}
+	if !strings.Contains(strings.Join(notes, "|"), "token refreshed during the read; saved to ~/.codex/auth_alpha.json, ~/.codex/auth.json") {
+		t.Errorf("notes = %v", notes)
+	}
+
+	// Another login changed the live file meanwhile: only the snapshot moves.
+	write(t, filepath.Join(e.codexHome, "auth.json"), authJSON(t, "r9", "2026-09-11T00:00:00Z"))
+	if saved, err := saveRefreshed([]byte(fresh), []byte(authJSON(t, "r3", "2026-09-12T00:00:00Z")),
+		filepath.Join(e.codexHome, "auth_alpha.json"), filepath.Join(e.codexHome, "auth.json")); err != nil || len(saved) != 1 {
+		t.Fatalf("saved = %v, %v", saved, err)
+	}
+	// A different identity is never saved.
+	stranger := strings.Replace(authJSON(t, "r4", "2026-09-12T00:00:00Z"), "acct-0000", "acct-9999", 1)
+	cur, _ := os.ReadFile(filepath.Join(e.codexHome, "auth_alpha.json"))
+	if saved, _ := saveRefreshed(cur, []byte(stranger), filepath.Join(e.codexHome, "auth_alpha.json")); len(saved) != 0 {
+		t.Errorf("saved another identity: %v", saved)
+	}
+}
