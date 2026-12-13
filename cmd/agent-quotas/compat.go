@@ -332,6 +332,8 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 	colorMode := fs.String("color", os.Getenv("agent_status_color"), "auto|always|never")
 	absolute := fs.String("absolute", os.Getenv("agent_status_absolute_p"), "auto|y|n")
 	columns := fs.Int("columns", 0, "terminal width (default: $agent_status_columns, $COLUMNS, 80)")
+	style := fs.String("style", os.Getenv("agent_status_style"), "radial (a dial per account, the default) or bars (a line per window)")
+	graphics := fs.String("graphics", os.Getenv("agent_status_graphics"), "auto|yes|no: radial dials as kitty images (kitty, Ghostty, or tmux in one with allow-passthrough on); auto when stdout is a terminal, yes when it reaches one through a pipe")
 	agents, err := parseInterspersed(fs, args)
 	if err != nil {
 		return exitUsage
@@ -390,7 +392,31 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 	if abs == "" {
 		abs = "auto"
 	}
-	opts := render.Options{Columns: cols, Color: render.AgentStatusColor(mode, stdoutIsTerminal()), Absolute: abs, Now: now}
+	st := *style
+	switch st {
+	case "":
+		st = "radial"
+	case "radial", "bars":
+	default:
+		fmt.Fprintf(os.Stderr, "agent-status: --style is radial or bars, not %q\n", st)
+		return exitUsage
+	}
+	gfx := render.GraphicsNone
+	switch *graphics {
+	case "", "auto":
+		if st == "radial" && stdoutIsTerminal() {
+			gfx = render.DetectGraphics()
+		}
+	case "yes":
+		if st == "radial" {
+			gfx = render.DetectGraphics()
+		}
+	case "no":
+	default:
+		fmt.Fprintf(os.Stderr, "agent-status: --graphics is auto, yes or no, not %q\n", *graphics)
+		return exitUsage
+	}
+	opts := render.Options{Columns: cols, Color: render.AgentStatusColor(mode, stdoutIsTerminal()), Absolute: abs, Now: now, Style: st, Graphics: gfx}
 	if err := render.RenderAgentStatus(os.Stdout, envs, opts); err != nil {
 		fmt.Fprintf(os.Stderr, "agent-status: %v\n", err)
 		return exitFail

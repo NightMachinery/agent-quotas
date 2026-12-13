@@ -604,9 +604,15 @@ command name only:
     an agy start-up per account (in parallel), though no quota.
 - `agent-quotas agy-auth ACCOUNT | --dir GEMINI_ROOT`: not a report but the
   sign-in check the shell's agy helpers share (see the Antigravity reader).
-- `agent-quotas agent-status [--json] [claude codex agy opencode]`: the combined
+- `agent-quotas agent-status [--json] [--style radial|bars] [--graphics auto|yes|no] [claude codex agy opencode]`: the combined
   document `{generated_at, providers: [{agent, title, error, accounts}]}` that
-  the control page reads, and the terminal report. An account is `{account,
+  the control page reads, and the terminal report. The report's radial style
+  (the default, `$agent_status_style`) draws a dial per account like the
+  control page's (`internal/render/radial.go`): kitty images through Unicode
+  placeholders where the terminal is kitty or Ghostty, or tmux in one with
+  allow-passthrough on (`kitty.go`; `--graphics yes` when stdout is a pipe
+  that reaches the terminal), Braille otherwise. The bars style ticks each bar
+  at how much of its window has passed. An account is `{account,
   name, state, tier, source, email, error, login, windows, notes}`, plus
   `credit` (`{currency, total, used, remaining, spent_today, spent_week,
   spent_month}`) for a prepaid balance such as an OpenRouter seat's, which is

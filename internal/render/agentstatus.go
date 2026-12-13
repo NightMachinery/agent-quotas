@@ -498,7 +498,7 @@ func agentStatusJSON(envs []Envelope, now time.Time, loc *time.Location) ([]byte
 	return b.Bytes(), nil
 }
 
-func renderSection(env Envelope, columns int, color bool, absolute string, now float64, loc *time.Location) string {
+func renderSection(env Envelope, columns int, color bool, absolute, style, graphics string, now float64, loc *time.Location) string {
 	title, ok := Titles[env.Agent]
 	if !ok {
 		title = Clean(env.Agent)
@@ -512,7 +512,12 @@ func renderSection(env Envelope, columns int, color bool, absolute string, now f
 	accounts, err := sectionAccounts(env, now, loc)
 	var body string
 	if err == nil {
-		body, err = safeRender(func() string { return renderAccounts(accounts, columns, color, absolute, now, loc) })
+		body, err = safeRender(func() string {
+			if style == "radial" {
+				return renderRadial(accounts, columns, color, graphics, now)
+			}
+			return renderAccounts(accounts, columns, color, absolute, now, loc, style == "bars")
+		})
 	}
 	if err != nil {
 		msg := err.Error()
@@ -533,7 +538,7 @@ func renderSection(env Envelope, columns int, color bool, absolute string, now f
 func RenderAgentStatus(w io.Writer, envs []Envelope, opts Options) error {
 	columns := max(40, opts.Columns)
 	for _, env := range envs {
-		if _, err := io.WriteString(w, renderSection(env, columns, opts.Color, opts.absolute(), opts.now(), opts.loc())); err != nil {
+		if _, err := io.WriteString(w, renderSection(env, columns, opts.Color, opts.absolute(), opts.Style, opts.Graphics, opts.now(), opts.loc())); err != nil {
 			return err
 		}
 	}

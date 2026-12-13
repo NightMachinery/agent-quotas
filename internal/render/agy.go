@@ -31,6 +31,12 @@ type Options struct {
 	Now time.Time
 	// Location is the zone of absolute times; nil means time.Local.
 	Location *time.Location
+	// Style is how agent-status draws accounts: "radial" (a dial each),
+	// or "bars" and "" (a line per window, with its pace tick).
+	Style string
+	// Graphics is how radial dials reach the terminal: GraphicsNone
+	// (Braille), GraphicsKitty or GraphicsKittyTmux (images).
+	Graphics string
 }
 
 func (o Options) now() float64 {
@@ -484,12 +490,15 @@ func accountModel(account *Object, now float64) accountView {
 type entry struct {
 	family, window string
 	used           float64
+	gone           float64 // percent of the window passed; < 0 unknown
 	relative       string
 	stamp          string
 	old            string
 }
 
-func renderAccounts(accounts []*Object, columns int, color bool, absolute string, now float64, loc *time.Location) string {
+// renderAccounts draws a line per window; with pace, each bar carries a
+// tick at how much of its window has passed.
+func renderAccounts(accounts []*Object, columns int, color bool, absolute string, now float64, loc *time.Location, pace bool) string {
 	if columns < 40 {
 		columns = 40
 	}
@@ -514,7 +523,11 @@ func renderAccounts(accounts []*Object, columns int, color bool, absolute string
 		var entries []entry
 		for _, w := range view.Windows {
 			rel, stamp := resetText(w.ResetsAt, now, loc)
-			entries = append(entries, entry{w.Family, w.Window, w.UsedPercent.F, rel, stamp, w.Old})
+			gone, ok := passedPercent(w.Window, w.ResetsAt, now)
+			if !ok || !pace {
+				gone = -1
+			}
+			entries = append(entries, entry{w.Family, w.Window, w.UsedPercent.F, gone, rel, stamp, w.Old})
 		}
 		rows = append(rows, entries...)
 		preps = append(preps, prepared{view, entries})
@@ -621,11 +634,33 @@ func renderAccounts(accounts []*Object, columns int, color bool, absolute string
 				level = 33
 			}
 			filled := min(barWidth, int(e.used*float64(barWidth)/100+0.5))
-			bar := strings.Repeat("█", filled) + strings.Repeat("░", barWidth-filled)
+			bar := paint(strings.Repeat("█", filled)+strings.Repeat("░", barWidth-filled), level)
+			if e.gone >= 0 {
+				// The tick replaces the cell its share of the window falls in.
+				at := min(barWidth-1, int(e.gone*float64(barWidth)/100))
+				cell := func(i int) string {
+					if i < filled {
+						return "█"
+					}
+					return "░"
+				}
+				var b strings.Builder
+				for i := 0; i < barWidth; i++ {
+					switch {
+					case i == at && color:
+						b.WriteString("\033[1;97m│" + off)
+					case i == at:
+						b.WriteString("│")
+					default:
+						b.WriteString(paint(cell(i), level))
+					}
+				}
+				bar = b.String()
+			}
 			percent := strconv.FormatFloat(e.used, 'f', 1, 64)
 			percent = strings.TrimRight(strings.TrimRight(percent, "0"), ".") + "%"
 			line := "  " + Pad(e.family, familyWidth, false) + "  " + Pad(e.window, windowWidth, false) + "  " +
-				paint(bar, level) + "  " + paint(Pad(percent, 5, true), level) + "  " + Pad(e.relative, resetWidth, false)
+				bar + "  " + paint(Pad(percent, 5, true), level) + "  " + Pad(e.relative, resetWidth, false)
 			if showAbsolute && e.stamp != "" {
 				line += "   " + dim + e.stamp + off
 			}
@@ -660,7 +695,7 @@ func RenderAgy(w io.Writer, rows []json.RawMessage, cacheFiles map[string]string
 		return err
 	}
 	text, err := safeRender(func() string {
-		return renderAccounts(accounts, opts.Columns, opts.Color, opts.absolute(), opts.now(), opts.loc())
+		return renderAccounts(accounts, opts.Columns, opts.Color, opts.absolute(), opts.now(), opts.loc(), false)
 	})
 	if err != nil {
 		return err
