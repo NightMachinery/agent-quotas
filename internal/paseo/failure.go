@@ -18,7 +18,7 @@ import (
 // QUOTA_ERROR, case-insensitive search).
 var QuotaError = regexp.MustCompile(`(?i)usage[_ -]limit|rate[_ -]limit|quota (?:exceeded|exhausted)|` +
 	`(?:you(?:'ve| have)?|account) (?:hit|reached|exceeded) .*limit|` +
-	`(?:hit|reached) your limit|out of .*usage|too many requests|quota reached`)
+	`(?:hit|reached) your limit|out of .*(?:usage|credits)|too many requests|quota reached`)
 
 // tailBytes is how much of a transcript's end is read.
 const tailBytes = 1 << 20
