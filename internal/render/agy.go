@@ -22,6 +22,10 @@ import (
 type Options struct {
 	// Columns is the terminal width; below 40 counts as 40.
 	Columns int
+	// Rows is the terminal height, 0 when unknown. The radial agent-status
+	// drops its blank lines when it would not otherwise leave a line for the
+	// next prompt.
+	Rows int
 	// Color turns ANSI styling on. Decide it with AgyColor or
 	// AgentStatusColor, which apply the old tools' rules.
 	Color bool

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Clean is the Python renderers' clean(): str(value or "") without control
@@ -236,4 +237,49 @@ func fmtG(n Num) string {
 // fmtDayMonth is time.strftime('%a %-d %b %H:%M').
 func fmtDayMonth(t time.Time) string {
 	return t.Format("Mon 2 Jan 15:04")
+}
+
+// VisibleWidth is Width with terminal escape sequences skipped: CSI (colours),
+// OSC, and the APC and DCS strings that carry kitty images, including tmux's
+// passthrough, which doubles every ESC inside its DCS.
+func VisibleWidth(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		if s[i] != 0x1b || i+1 >= len(s) {
+			r, size := utf8.DecodeRuneInString(s[i:])
+			n += runeWidth(r)
+			i += size
+			continue
+		}
+		switch s[i+1] {
+		case '[': // CSI: parameters, then a final byte in 0x40..0x7e
+			i += 2
+			for i < len(s) && (s[i] < 0x40 || s[i] > 0x7e) {
+				i++
+			}
+			i++
+		case ']', '_', 'P', '^', 'X': // strings ended by ST (ESC \) or, for OSC, BEL
+			i += 2
+			for i < len(s) {
+				if s[i] == 0x07 {
+					i++
+					break
+				}
+				if s[i] == 0x1b && i+1 < len(s) {
+					if s[i+1] == 0x1b { // an ESC doubled by tmux passthrough
+						i += 2
+						continue
+					}
+					if s[i+1] == '\\' {
+						i += 2
+						break
+					}
+				}
+				i++
+			}
+		default: // a two-byte escape
+			i += 2
+		}
+	}
+	return n
 }

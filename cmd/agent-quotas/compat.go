@@ -332,6 +332,7 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 	colorMode := fs.String("color", os.Getenv("agent_status_color"), "auto|always|never")
 	absolute := fs.String("absolute", os.Getenv("agent_status_absolute_p"), "auto|y|n")
 	columns := fs.Int("columns", 0, "terminal width (default: $agent_status_columns, $COLUMNS, 80)")
+	rows := fs.Int("rows", 0, "terminal height, so the radial report leaves a line for the next prompt (default: $agent_status_rows, $LINES; 0: unknown)")
 	style := fs.String("style", os.Getenv("agent_status_style"), "radial (a dial per account, the default) or bars (a line per window)")
 	graphics := fs.String("graphics", os.Getenv("agent_status_graphics"), "auto|yes|no: radial dials as kitty images (kitty, Ghostty, or tmux in one with allow-passthrough on); auto when stdout is a terminal, yes when it reaches one through a pipe")
 	agents, err := parseInterspersed(fs, args)
@@ -342,7 +343,7 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 		agents = strings.Fields(os.Getenv("agent_status_agents"))
 	}
 	if len(agents) == 0 {
-		agents = []string{model.Claude, model.Codex}
+		agents = []string{model.Claude, model.Codex, model.Agy, model.OpenCode}
 	}
 	cfg, err := loadConfig()
 	if err != nil {
@@ -384,6 +385,15 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 			cols = terminalColumns(80)
 		}
 	}
+	lines := *rows
+	if lines <= 0 {
+		for _, name := range []string{"agent_status_rows", "LINES"} {
+			if _, err := fmt.Sscan(os.Getenv(name), &lines); err == nil && lines > 0 {
+				break
+			}
+			lines = 0
+		}
+	}
 	mode := *colorMode
 	if mode == "" {
 		mode = "auto"
@@ -416,7 +426,7 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "agent-status: --graphics is auto, yes or no, not %q\n", *graphics)
 		return exitUsage
 	}
-	opts := render.Options{Columns: cols, Color: render.AgentStatusColor(mode, stdoutIsTerminal()), Absolute: abs, Now: now, Style: st, Graphics: gfx}
+	opts := render.Options{Columns: cols, Rows: lines, Color: render.AgentStatusColor(mode, stdoutIsTerminal()), Absolute: abs, Now: now, Style: st, Graphics: gfx}
 	if err := render.RenderAgentStatus(os.Stdout, envs, opts); err != nil {
 		fmt.Fprintf(os.Stderr, "agent-status: %v\n", err)
 		return exitFail

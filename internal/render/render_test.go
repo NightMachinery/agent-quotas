@@ -232,7 +232,7 @@ func claudeEnvelope() Envelope {
 }
 
 func section(env Envelope, columns int, color bool) string {
-	return renderSection(env, columns, color, "auto", "", "", now0, time.UTC)
+	return renderSection(env, columns, color, "auto", "", "", now0, time.UTC).text(columns, color)
 }
 
 func TestClaudeSection(t *testing.T) {

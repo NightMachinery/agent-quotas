@@ -498,16 +498,25 @@ func agentStatusJSON(envs []Envelope, now time.Time, loc *time.Location) ([]byte
 	return b.Bytes(), nil
 }
 
-func renderSection(env Envelope, columns int, color bool, absolute, style, graphics string, now float64, loc *time.Location) string {
+// section is one provider's part of the report: its title and the lines
+// of its body, without a heading rule, so the caller can size the rule to
+// wherever the section ends up.
+type statusSection struct {
+	title string
+	raw   string   // the body as rendered
+	body  []string // its lines, each right-stripped
+}
+
+// text is the stacked form the bars style prints: heading, a blank line,
+// the body and a blank line.
+func (s statusSection) text(columns int, color bool) string {
+	return s.heading(columns, color) + "\n\n" + rstrip(s.raw) + "\n\n"
+}
+
+func renderSection(env Envelope, columns int, color bool, absolute, style, graphics string, now float64, loc *time.Location) statusSection {
 	title, ok := Titles[env.Agent]
 	if !ok {
 		title = Clean(env.Agent)
-	}
-	head := Clip(title, columns)
-	rule := strings.Repeat("─", max(0, columns-Width(head)-2))
-	heading := head + "  " + rule
-	if color {
-		heading = "\033[1;34m" + head + "\033[0m  \033[2m" + rule + "\033[0m"
 	}
 	accounts, err := sectionAccounts(env, now, loc)
 	var body string
@@ -530,19 +539,123 @@ func renderSection(env Envelope, columns int, color bool, absolute, style, graph
 		}
 		body = message + "\n"
 	}
-	return rstrip(heading) + "\n\n" + rstrip(body) + "\n\n"
+	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
+	for i := range lines {
+		lines[i] = rstrip(lines[i])
+	}
+	return statusSection{title: title, raw: body, body: lines}
 }
+
+// heading is a section's title followed by a rule out to width.
+func (s statusSection) heading(width int, color bool) string {
+	head := Clip(s.title, width)
+	rule := strings.Repeat("─", max(0, width-Width(head)-2))
+	if color {
+		return rstrip("\033[1;34m" + head + "\033[0m  \033[2m" + rule + "\033[0m")
+	}
+	return rstrip(head + "  " + rule)
+}
+
+// shelfGutter separates sections that share a shelf.
+const shelfGutter = "    "
+
+// minRule is the shortest rule a section's heading keeps, so a narrow
+// section still reads as a heading.
+const minRule = 3
 
 // RenderAgentStatus writes the combined terminal report, one section per
 // envelope in order.
+//
+// Bars stack the sections, each followed by a blank line. Radial sections are
+// only as wide as their dials, so they are packed side by side into
+// shelves as wide as the terminal. When Rows is known and the report would
+// not fit in Rows-1 lines (one is left for the next prompt), the blank
+// lines between shelves go.
 func RenderAgentStatus(w io.Writer, envs []Envelope, opts Options) error {
 	columns := max(40, opts.Columns)
+	var sections []statusSection
 	for _, env := range envs {
-		if _, err := io.WriteString(w, renderSection(env, columns, opts.Color, opts.absolute(), opts.Style, opts.Graphics, opts.now(), opts.loc())); err != nil {
-			return err
-		}
+		sections = append(sections, renderSection(env, columns, opts.Color, opts.absolute(), opts.Style, opts.Graphics, opts.now(), opts.loc()))
 	}
-	return nil
+	if opts.Style != "radial" {
+		for _, s := range sections {
+			if _, err := io.WriteString(w, s.text(columns, opts.Color)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	shelves := packShelves(sections, columns, opts.Color)
+	total := len(shelves) - 1
+	for _, sh := range shelves {
+		total += len(sh)
+	}
+	gap := opts.Rows <= 0 || total <= opts.Rows-1
+	var out []string
+	for i, sh := range shelves {
+		if i > 0 && gap {
+			out = append(out, "")
+		}
+		out = append(out, sh...)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	_, err := io.WriteString(w, strings.Join(out, "\n")+"\n")
+	return err
+}
+
+// packShelves lays sections out left to right, starting a new shelf when
+// the next one would not fit in columns. Each section is as wide as its
+// widest line (and its title plus a short rule); its heading's rule spans
+// that width, and shorter sections are padded with blank lines below.
+func packShelves(sections []statusSection, columns int, color bool) [][]string {
+	type block struct {
+		width int
+		lines []string
+	}
+	var blocks []block
+	for _, s := range sections {
+		width := Width(Clip(s.title, columns)) + 2 + minRule
+		for _, l := range s.body {
+			width = max(width, VisibleWidth(l))
+		}
+		width = min(width, columns)
+		blocks = append(blocks, block{width, append([]string{s.heading(width, color)}, s.body...)})
+	}
+	var shelves [][]string
+	for i := 0; i < len(blocks); {
+		j, used := i+1, blocks[i].width
+		for j < len(blocks) && used+len(shelfGutter)+blocks[j].width <= columns {
+			used += len(shelfGutter) + blocks[j].width
+			j++
+		}
+		height := 0
+		for _, b := range blocks[i:j] {
+			height = max(height, len(b.lines))
+		}
+		shelf := make([]string, height)
+		for r := range shelf {
+			var line strings.Builder
+			for k, b := range blocks[i:j] {
+				cell := ""
+				if r < len(b.lines) {
+					cell = b.lines[r]
+				}
+				if k > 0 {
+					line.WriteString(shelfGutter)
+				}
+				line.WriteString(cell)
+				if k < j-i-1 {
+					line.WriteString(strings.Repeat(" ", max(0, b.width-VisibleWidth(cell))))
+				}
+			}
+			shelf[r] = rstrip(line.String())
+		}
+		shelves = append(shelves, shelf)
+		i = j
+	}
+	return shelves
 }
 
 // ParseEnvelopes reads the collector's stream: one JSON envelope per line,

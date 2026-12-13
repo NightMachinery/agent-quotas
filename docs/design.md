@@ -611,7 +611,12 @@ command name only:
   control page's (`internal/render/radial.go`): kitty images through Unicode
   placeholders where the terminal is kitty or Ghostty, or tmux in one with
   allow-passthrough on (`kitty.go`; `--graphics yes` when stdout is a pipe
-  that reaches the terminal), Braille otherwise. The bars style ticks each bar
+  that reaches the terminal), Braille otherwise. Radial sections are as wide
+  as their dials and packed side by side into rows as wide as the terminal
+  (`packShelves` in `agentstatus.go`); with `--rows` (or `$agent_status_rows`,
+  `$LINES`) the blank lines between rows go when the report would not
+  otherwise leave a line for the next prompt. With no providers named it shows
+  claude, codex, agy and opencode. The bars style ticks each bar
   at how much of its window has passed. An account is `{account,
   name, state, tier, source, email, error, login, windows, notes}`, plus
   `credit` (`{currency, total, used, remaining, spent_today, spent_week,
