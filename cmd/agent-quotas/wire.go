@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NightMachinery/agent-quotas/internal/agy"
+	"github.com/NightMachinery/agent-quotas/internal/codex"
 	"github.com/NightMachinery/agent-quotas/internal/config"
 	"github.com/NightMachinery/agent-quotas/internal/daemon"
 	"github.com/NightMachinery/agent-quotas/internal/model"
@@ -24,6 +25,11 @@ func serve(ctx context.Context, cfg *config.Config, socket string) error {
 	for _, r := range readers {
 		if a, ok := r.(*agy.Reader); ok {
 			a.StaleRefresh = true // idle accounts' readings are re-read hourly
+		}
+		if c, ok := r.(*codex.Reader); ok && cfg.Codex.Prime != "off" {
+			c.Prime = true // start idle accounts' usage windows
+			c.PrimeLog = codex.PrimeLogPath(config.StateDir())
+			c.Logf = logger.Printf
 		}
 	}
 	d := daemon.New(cfg, readers, daemon.Options{Logger: logger})

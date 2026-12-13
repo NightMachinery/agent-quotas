@@ -46,6 +46,12 @@ type Codex struct {
 	MinIntervalS  int         `json:"min_interval_s,omitempty"`
 	TimeoutS      int         `json:"timeout_s,omitempty"`
 	Binary        string      `json:"codex_binary,omitempty"`
+	// Prime is which unstarted usage windows the daemon starts with one tiny
+	// request (codex/prime.go): "all" (5h and weekly, the default), "weekly"
+	// or "off".
+	Prime string `json:"prime,omitempty"`
+	// PrimeModel is the model of that request (default gpt-6-luna).
+	PrimeModel string `json:"prime_model,omitempty"`
 }
 
 // AgyAccount is one Antigravity account.
@@ -376,6 +382,12 @@ func (c *Config) applyDefaults() {
 	if c.Codex.Binary == "" {
 		c.Codex.Binary = "codex"
 	}
+	if c.Codex.Prime == "" {
+		c.Codex.Prime = "all"
+	}
+	if c.Codex.PrimeModel == "" {
+		c.Codex.PrimeModel = "gpt-6-luna"
+	}
 	if len(c.Agy.Accounts) == 0 {
 		c.Agy.Accounts = []AgyAccount{{Name: "m", GeminiDir: "~/.gemini"}}
 	}
@@ -527,6 +539,11 @@ func (c *Config) validate() error {
 		if err := check("codex-home", h.Name); err != nil {
 			return err
 		}
+	}
+	switch c.Codex.Prime {
+	case "", "all", "weekly", "off":
+	default:
+		return fmt.Errorf("codex.prime is %q: want all, weekly or off", c.Codex.Prime)
 	}
 	for _, a := range c.Agy.Accounts {
 		if err := check("agy", a.Name); err != nil {

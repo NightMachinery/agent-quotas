@@ -104,7 +104,9 @@ JSON, every key optional:
     "auth_backup_dir": "~/tmp/.codex-auths",
     "full_pct": 100,
     "min_interval_s": 300,
-    "codex_binary": "codex"
+    "codex_binary": "codex",
+    "prime": "all",
+    "prime_model": "gpt-6-luna"
   },
   "agy": {
     "accounts": [
@@ -455,6 +457,22 @@ to refresh from it would fail with "refresh token was already used". The copy
 replaces the snapshot, and the live `auth.json` when it is the same login,
 only where the file still holds the bytes the copy started from and both
 name the same account.
+
+**Priming** (`codex/prime.go`, daemon only). A Codex usage window starts its
+clock at the account's first request after the previous one ended; until
+then each read shows it at 0% with its reset a full window away, so an idle
+account's reset keeps sliding later. After a read that shows such a window
+(an account-wide `codex-*` window at 0% whose reset is within 3 minutes of a
+full window away), the daemon sends the account one request ("Reply with OK",
+`prime_model`, low effort) through `codex exec` in a temporary CODEX_HOME
+holding only its login, saves any token refresh as above, and appends the
+attempt and its tokens to `codex-primes.jsonl` in the state directory. An
+account is primed at most every 30 minutes (2 hours after a failure).
+`prime` is `all` (5h and weekly windows), `weekly` or `off`.
+`agent-quotas codex-primes [--days N]` sums the log, splitting primes of the
+5h window alone from those that started a weekly window. Priming never
+delays a reset; measured on 2026-12-13, one prime cost 18,225 input and
+5 output gpt-6-luna tokens and showed as 0% of the account's windows.
 
 ## Forced refresh (`deus`)
 

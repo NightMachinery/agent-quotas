@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
@@ -53,6 +54,17 @@ type Reader struct {
 	CdDir string
 	// Env is the base environment; nil means os.Environ().
 	Env []string
+
+	// Prime: after a read, start the account's unstarted usage windows with
+	// one tiny request (prime.go). The daemon sets it; a one-off read does not.
+	Prime bool
+	// PrimeLog is the JSONL file each prime is appended to ("" for none).
+	PrimeLog string
+	// Logf logs a prime; nil for none.
+	Logf func(format string, args ...any)
+
+	primeMu   sync.Mutex
+	primeNext map[string]time.Time // account id -> no prime before
 }
 
 // NewReader returns a Reader. run is kept for symmetry with the other
@@ -334,7 +346,9 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		snap.Active = model.B(r.isActive(ref, st))
 		return snap, classify(err)
 	}
-	return r.snapshot(ref, res, now), nil
+	snap := r.snapshot(ref, res, now)
+	r.maybePrime(ctx, ref, snap, now)
+	return snap, nil
 }
 
 func (r *Reader) baseSnapshot(ref model.AccountRef, now time.Time) model.Snapshot {

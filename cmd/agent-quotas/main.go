@@ -52,6 +52,7 @@ func init() {
 		{"health", "whether the daemon answers, and its version", cmdHealth},
 		{"claude-code-usage", "the old claude-code-usage report and JSON", cmdClaudeCodeUsage},
 		{"codex-status", "the old codex-status report and JSON", cmdCodexStatus},
+		{"codex-primes", "what starting idle Codex accounts' usage windows cost: codex-primes [--days N]", cmdCodexPrimes},
 		{"agy-status", "the old agy-status report and JSON", cmdAgyStatus},
 		{"agy-auth", "where an agy sign-in is stored, offline: agy-auth ACCOUNT | --dir GEMINI_ROOT", cmdAgyAuth},
 		{"agent-status", "the combined report: agent-status [--json] [claude codex agy opencode]", cmdAgentStatus},
