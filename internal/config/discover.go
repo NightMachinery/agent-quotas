@@ -46,6 +46,11 @@ func Discover(getenv func(string) string) *Config {
 				if !e.IsDir() || e.Name() == "m" {
 					continue
 				}
+				// api_NAME profiles (the shell's agy-api) are billed per call
+				// to an API key or a Cloud project: no quota to report.
+				if strings.HasPrefix(e.Name(), "api_") {
+					continue
+				}
 				if info, err := os.Stat(filepath.Join(home, ".agy-accounts", e.Name(), "antigravity-cli")); err == nil && info.IsDir() {
 					names = append(names, e.Name())
 				}

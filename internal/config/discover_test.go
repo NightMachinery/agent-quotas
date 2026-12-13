@@ -10,7 +10,7 @@ import (
 func TestDiscoverAgyAccountsSkipsNonAccountDirs(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	for _, dir := range []string{"alpha/antigravity-cli", "beta/antigravity-cli", "history-owners"} {
+	for _, dir := range []string{"alpha/antigravity-cli", "beta/antigravity-cli", "history-owners", "api_personal/antigravity-cli"} {
 		if err := os.MkdirAll(filepath.Join(home, ".agy-accounts", dir), 0o700); err != nil {
 			t.Fatal(err)
 		}
