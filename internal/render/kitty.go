@@ -73,7 +73,10 @@ var (
 	pngRed    = rgba{248, 81, 73, 1}
 	pngGrey   = rgba{139, 148, 158, 1}
 	pngTrack  = rgba{139, 148, 158, 0.28}
-	pngTick   = rgba{230, 237, 243, 0.9}
+	// A tick is a light core in a dark outline, so it shows on a light
+	// terminal background as well as a dark one, over arc and track alike.
+	pngTickEdge = rgba{40, 44, 52, 0.85}
+	pngTickCore = rgba{246, 248, 250, 1}
 )
 
 func pngLevel(code int) rgba {
@@ -117,7 +120,7 @@ func (d dial) png() []byte {
 				acc.a = a + acc.a*(1-a)
 			}
 			for _, g := range rings {
-				var track, arc, tick float64
+				var track, arc, edge, tick float64
 				for sy := 0; sy < n; sy++ {
 					for sx := 0; sx < n; sx++ {
 						x := float64(px) + (float64(sx)+0.5)/n - c
@@ -139,15 +142,20 @@ func (d dial) png() []byte {
 							ux, uy := math.Sin(a), -math.Cos(a)
 							along := x*ux + y*uy
 							across := math.Abs(x*uy - y*ux)
-							if across <= 1.8 && along >= g.r-g.w/2-5 && along <= g.r+g.w/2+5 {
+							in := along >= g.r-g.w/2-5 && along <= g.r+g.w/2+5
+							if in && across <= 1.3 {
 								tick++
+							}
+							if along >= g.r-g.w/2-6.5 && along <= g.r+g.w/2+6.5 && across <= 2.8 {
+								edge++
 							}
 						}
 					}
 				}
 				over(pngTrack, track/(n*n))
 				over(g.col, arc/(n*n))
-				over(pngTick, tick/(n*n))
+				over(pngTickEdge, edge/(n*n))
+				over(pngTickCore, tick/(n*n))
 			}
 			if acc.a > 0 {
 				img.SetNRGBA(px, py, color.NRGBA{uint8(acc.r/acc.a + 0.5), uint8(acc.g/acc.a + 0.5), uint8(acc.b/acc.a + 0.5), uint8(acc.a*255 + 0.5)})

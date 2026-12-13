@@ -152,11 +152,43 @@ func dialOf(v accountView, now float64) dial {
 		if strings.HasPrefix(rel, "reset") { // unknown, or already past
 			rel = ""
 		}
-		d.foot = strings.TrimSpace(shortWindow(w.Window) + " " + rel)
+		win := shortWindow(w.Window)
+		switch win { // "wk 17h 38m" fits under a dial; "week 17h 38m" does not
+		case "week":
+			win = "wk"
+		case "month":
+			win = "mo"
+		}
+		d.foot = strings.TrimSpace(win + " " + rel)
 	}
 	if v.Credit != nil {
+		// A prepaid balance (OpenRouter's): the ring is the share of the
+		// credit spent, the figure the dollars left.
 		if r, ok := asNumLoose(v.Credit.Get("remaining")); ok {
-			d.figure, d.foot = "$", "$"+strconv.FormatFloat(r.F, 'f', 2, 64)+" left"
+			left := r.F
+			switch {
+			case left < 0:
+				d.figure = "$0"
+			case left < 99.5:
+				d.figure = "$" + strconv.Itoa(int(math.Round(left)))
+			case left < 999.5:
+				d.figure = strconv.Itoa(int(math.Round(left)))
+			default:
+				d.figure = "1k+"
+			}
+			d.foot = "$" + strconv.FormatFloat(left, 'f', 2, 64) + " left"
+			d.inner, d.outerGone = -1, -1
+			d.outer, d.level = 0, 32
+			if t, ok := asNumLoose(v.Credit.Get("total")); ok && t.F > 0 {
+				d.outer = clampPct(100 * (t.F - left) / t.F)
+				// Red under a tenth left, yellow under a third.
+				switch {
+				case left < t.F/10:
+					d.level = 31
+				case left < t.F/3:
+					d.level = 33
+				}
+			}
 		}
 	}
 	signedOut := v.State == "not signed in"

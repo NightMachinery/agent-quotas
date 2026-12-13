@@ -43,15 +43,23 @@ func TestPackShelvesSideBySide(t *testing.T) {
 	if len(shelves) != 1 {
 		t.Fatalf("want one shelf at 100 columns, got %d", len(shelves))
 	}
-	if got := len(shelves[0]); got != 4 {
-		t.Fatalf("shelf height %d, want 4 (heading and 3 body lines)", got)
+	sh := shelves[0]
+	if got := len(sh); got != 5 {
+		t.Fatalf("shelf height %d, want 5 (top border, 3 body lines, bottom border)", got)
 	}
-	// B's heading starts after A's width and the gutter.
-	head := shelves[0][0]
-	if i := VisibleWidth(head[:strings.Index(head, "B  ")]); i != 20+len(shelfGutter) {
-		t.Errorf("B heading at %d, want %d: %q", i, 20+len(shelfGutter), head)
+	// Each section is a rounded panel titled in its top border; B's starts
+	// after A's panel (20 columns and the border) and the gutter.
+	if !strings.HasPrefix(sh[0], "╭─ A ") || !strings.HasPrefix(sh[4], "╰") {
+		t.Fatalf("not a panel:\n%s", strings.Join(sh, "\n"))
 	}
-	for _, l := range shelves[0] {
+	if i := VisibleWidth(sh[0][:strings.Index(sh[0], "╭─ B")]); i != 20+panelChrome+len(shelfGutter) {
+		t.Errorf("B panel at %d, want %d: %q", i, 20+panelChrome+len(shelfGutter), sh[0])
+	}
+	// B is two lines tall: padded so its bottom border lines up with A's.
+	if strings.Count(sh[4], "╯") != 3 {
+		t.Errorf("bottoms not level: %q", sh[4])
+	}
+	for _, l := range sh {
 		if Width(l) > 100 || l != rstrip(l) {
 			t.Errorf("line too wide or not stripped: %q", l)
 		}

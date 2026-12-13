@@ -523,7 +523,7 @@ func renderSection(env Envelope, columns int, color bool, absolute, style, graph
 	if err == nil {
 		body, err = safeRender(func() string {
 			if style == "radial" {
-				return renderRadial(accounts, columns, color, graphics, now)
+				return renderRadial(accounts, columns-panelChrome, color, graphics, now)
 			}
 			return renderAccounts(accounts, columns, color, absolute, now, loc, style == "bars")
 		})
@@ -556,12 +556,37 @@ func (s statusSection) heading(width int, color bool) string {
 	return rstrip(head + "  " + rule)
 }
 
-// shelfGutter separates sections that share a shelf.
-const shelfGutter = "    "
+// shelfGutter separates the panels that share a shelf.
+const shelfGutter = "  "
 
-// minRule is the shortest rule a section's heading keeps, so a narrow
-// section still reads as a heading.
+// minRule is the shortest run of border a panel's top keeps after its
+// title, so a narrow panel still reads as a box.
 const minRule = 3
+
+// panelChrome is how many columns a panel's border and padding take: "│ "
+// on the left, " │" on the right.
+const panelChrome = 4
+
+// panel draws a section as a rounded box, its title in the top border, like
+// rich's panels: inner is the width of the body, height its line count
+// (shorter bodies are padded, so panels on one shelf end level).
+func (s statusSection) panel(inner, height int, color bool) []string {
+	border, title, off := "", "", ""
+	if color {
+		border, title, off = "\033[2m", "\033[1;34m", "\033[0m"
+	}
+	head := Clip(s.title, max(1, inner-minRule))
+	rule := max(0, inner+panelChrome-Width(head)-5)
+	lines := []string{border + "╭─ " + off + title + head + off + border + " " + strings.Repeat("─", rule) + "╮" + off}
+	for r := 0; r < height; r++ {
+		l := ""
+		if r < len(s.body) {
+			l = s.body[r]
+		}
+		lines = append(lines, border+"│"+off+" "+l+strings.Repeat(" ", max(0, inner-VisibleWidth(l)))+" "+border+"│"+off)
+	}
+	return append(lines, border+"╰"+strings.Repeat("─", inner+panelChrome-2)+"╯"+off)
+}
 
 // RenderAgentStatus writes the combined terminal report, one section per
 // envelope in order.
@@ -605,52 +630,41 @@ func RenderAgentStatus(w io.Writer, envs []Envelope, opts Options) error {
 	return err
 }
 
-// packShelves lays sections out left to right, starting a new shelf when
-// the next one would not fit in columns. Each section is as wide as its
-// widest line (and its title plus a short rule); its heading's rule spans
-// that width, and shorter sections are padded with blank lines below.
+// packShelves lays sections out left to right as panels, starting a new
+// shelf when the next one would not fit in columns. Each panel is as wide
+// as its widest line (or its title and a short rule); panels on a shelf are
+// padded to the same height.
 func packShelves(sections []statusSection, columns int, color bool) [][]string {
-	type block struct {
-		width int
-		lines []string
-	}
-	var blocks []block
-	for _, s := range sections {
-		width := Width(Clip(s.title, columns)) + 2 + minRule
+	inners := make([]int, len(sections))
+	for i, s := range sections {
+		w := Width(s.title) + minRule
 		for _, l := range s.body {
-			width = max(width, VisibleWidth(l))
+			w = max(w, VisibleWidth(l))
 		}
-		width = min(width, columns)
-		blocks = append(blocks, block{width, append([]string{s.heading(width, color)}, s.body...)})
+		inners[i] = min(w, columns-panelChrome)
 	}
 	var shelves [][]string
-	for i := 0; i < len(blocks); {
-		j, used := i+1, blocks[i].width
-		for j < len(blocks) && used+len(shelfGutter)+blocks[j].width <= columns {
-			used += len(shelfGutter) + blocks[j].width
+	for i := 0; i < len(sections); {
+		j, used := i+1, inners[i]+panelChrome
+		for j < len(sections) && used+len(shelfGutter)+inners[j]+panelChrome <= columns {
+			used += len(shelfGutter) + inners[j] + panelChrome
 			j++
 		}
 		height := 0
-		for _, b := range blocks[i:j] {
-			height = max(height, len(b.lines))
+		for _, s := range sections[i:j] {
+			height = max(height, len(s.body))
 		}
-		shelf := make([]string, height)
-		for r := range shelf {
-			var line strings.Builder
-			for k, b := range blocks[i:j] {
-				cell := ""
-				if r < len(b.lines) {
-					cell = b.lines[r]
+		shelf := make([]string, height+2)
+		for k := i; k < j; k++ {
+			for r, l := range sections[k].panel(inners[k], height, color) {
+				if k > i {
+					shelf[r] += shelfGutter
 				}
-				if k > 0 {
-					line.WriteString(shelfGutter)
-				}
-				line.WriteString(cell)
-				if k < j-i-1 {
-					line.WriteString(strings.Repeat(" ", max(0, b.width-VisibleWidth(cell))))
-				}
+				shelf[r] += l
 			}
-			shelf[r] = rstrip(line.String())
+		}
+		for r := range shelf {
+			shelf[r] = rstrip(shelf[r])
 		}
 		shelves = append(shelves, shelf)
 		i = j

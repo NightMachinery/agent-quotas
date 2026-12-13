@@ -49,7 +49,7 @@ func TestDialOf(t *testing.T) {
 // handle, the workspace once under them.
 func TestRenderRadial(t *testing.T) {
 	out := renderRadial([]*Object{radialAccount("cis", 10, 20), radialAccount("fm", 100, 74)}, 80, false, GraphicsNone, now0)
-	for _, want := range []string{"20%", "100", "cis", "fm", "week 2d", "5h 1h", "Team Space ─", "╰"} {
+	for _, want := range []string{"20%", "100", "cis", "fm", "wk 2d", "5h 1h", "Team Space ─", "╰"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("lacks %q:\n%s", want, out)
 		}
