@@ -24,6 +24,17 @@ type quotaAdapter struct {
 	snap snapshotFunc
 	// maxAge is how old a reading may be before an engine acts on it.
 	maxAge time.Duration
+	// holds, when set, makes a held account answer "no room" (holds.go).
+	// Only the Paseo engine gets them: native sessions are the user's own.
+	holds *holdSet
+}
+
+// usable is a verdict, false for a held account.
+func (q quotaAdapter) usable(id string, ok bool, err error) (bool, error) {
+	if err != nil || !ok {
+		return ok, err
+	}
+	return !q.holds.held(id), nil
 }
 
 func (q quotaAdapter) get(ctx context.Context, id string) (model.Snapshot, error) {
@@ -40,11 +51,13 @@ func (q quotaAdapter) get(ctx context.Context, id string) (model.Snapshot, error
 
 // Claude implements paseo.Quotas.
 func (q quotaAdapter) Claude(ctx context.Context, profile, family string) (bool, error) {
-	s, err := q.get(ctx, model.ID(model.Claude, profile))
+	id := model.ID(model.Claude, profile)
+	s, err := q.get(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	return claudeUsableFor(s, family)
+	ok, err := claudeUsableFor(s, family)
+	return q.usable(id, ok, err)
 }
 
 // Codex implements paseo.Quotas: the active auth of that CODEX_HOME.
@@ -57,16 +70,19 @@ func (q quotaAdapter) Codex(ctx context.Context, codexHome string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	return codexUsableFor(s)
+	ok, err := codexUsableFor(s)
+	return q.usable(id, ok, err)
 }
 
 // Agy implements paseo.Quotas.
 func (q quotaAdapter) Agy(ctx context.Context, account, modelID string) (bool, error) {
-	s, err := q.get(ctx, model.ID(model.Agy, account))
+	id := model.ID(model.Agy, account)
+	s, err := q.get(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	return agyUsableFor(s, modelID)
+	ok, err := agyUsableFor(s, modelID)
+	return q.usable(id, ok, err)
 }
 
 // OpenCode implements paseo.Quotas: the seat of the model's provider
@@ -80,7 +96,8 @@ func (q quotaAdapter) OpenCode(ctx context.Context, modelID string) (bool, error
 	if err != nil {
 		return false, err
 	}
-	return opencode.UsableFor(s)
+	ok, err = opencode.UsableFor(s)
+	return q.usable(id, ok, err)
 }
 
 // codexAccount maps a CODEX_HOME to the account id of its active auth.

@@ -192,12 +192,15 @@ type ContinueCheckRequest struct {
 // subscriptions, API routes, and their schedulers (returned to run).
 func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, srv *daemon.Server, logger *log.Logger) (func(context.Context), error) {
 	quotas := quotaAdapter{cfg: cfg, snap: d.MaxAge, maxAge: engineQuotaMaxAge}
+	holds := newHoldSet()
+	pquotas := quotas
+	pquotas.holds = holds
 	var runs []func(context.Context)
 
 	var ps *paseoScheduler
 	var peng *paseo.Engine
 	if cfg.Paseo.AutoContinueEnabled() {
-		peng = paseo.New(cfg, quotas)
+		peng = paseo.New(cfg, pquotas)
 		ps = newPaseoScheduler(peng, logger)
 		runs = append(runs, ps.run)
 	}
@@ -205,7 +208,12 @@ func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, sr
 	if ns != nil {
 		runs = append(runs, ns.run)
 	}
-	runs = append(runs, attachKeeper(cfg, d, srv, quotas, logger, func(path string) {
+	holdHandlers(srv, holds, func(id string) {
+		if ps != nil {
+			ps.request(paseoKick{account: id})
+		}
+	})
+	runs = append(runs, attachKeeper(cfg, d, srv, pquotas, logger, func(path string) {
 		if ps != nil {
 			ps.request(paseoKick{path: path})
 		}

@@ -557,6 +557,15 @@ Acting endpoints:
 - `POST /v1/refresh` `{"ids": ["claude:work"]}`
 - `POST /v1/continue/check` `{"kind": "native", "scope": "claude-work"}` or
   `{"kind": "paseo", "path": "<registration file>"}` (empty: all): queue a check now
+- `PUT /v1/holds` `{"holds": [{"account": "codex:cis", "until": "RFC 3339", "why": "..."}]}`
+  replaces the set of held accounts (`until` omitted: held until the next
+  set) → the set as `GET /v1/holds` returns it, with its `expires`. The
+  Paseo engine treats a held account as having no room (step 7 below)
+  though its verdict stays `usable`; native sessions, the keeper and every
+  listing ignore holds, since they are the user's own sessions and views.
+  A set lapses 5 minutes after it was sent, so a sender that stops releases
+  its holds; an account a new set drops is checked at once. agent-desk
+  sends the accounts past their quota reserve every minute.
 
 The CLI implements `continue on|off` and hook marking locally,
 so it has the caller's environment (session ids, `TMUX_PANE`). It writes the
@@ -702,7 +711,8 @@ The live check retains the following guarantees:
    active auth of that `CODEX_HOME`; Antigravity account + model, by
    `agy-best`'s rule over its pools) is read from the daemon store with a
    refresh if the snapshot is older than 60 s (subject to the floor and
-   back-off). Not usable: waiting for quota recovery. Unknown (a failed or
+   back-off). An account held through `PUT /v1/holds` counts as not
+   usable. Not usable: waiting for quota recovery. Unknown (a failed or
    stale reading): the check is postponed and the registration left as it
    is, exactly as the old watcher did on a reader error.
 8. Re-inspect and re-read the stored record; if anything changed (status,
