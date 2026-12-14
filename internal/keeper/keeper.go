@@ -7,11 +7,11 @@ package keeper
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"os"
@@ -688,6 +688,9 @@ func (k *Keeper) plan(v *View, now float64) Action {
 	if v.Archived {
 		return none("archived")
 	}
+	if k.paused(v.ID) {
+		return none("paused")
+	}
 	if v.Cache == nil {
 		return none("no cache policy")
 	}
@@ -732,11 +735,20 @@ func (k *Keeper) plan(v *View, now float64) Action {
 	return none("context below the compaction minimum; the cache may go cold")
 }
 
+// paused reports whether the agent is paused: the keeper neither pings nor
+// compacts a paused agent, whatever its policy.
+func (k *Keeper) paused(id string) bool {
+	return k.Engine != nil && k.Engine.Paused != nil && k.Engine.Paused(id)
+}
+
 // sendable is the gate every send passes, for an action kind.
 func (k *Keeper) sendable(o *obs, kind string, now float64) Sendable {
 	no := func(r string) Sendable { return Sendable{Reason: r} }
 	if o.archived() {
 		return no("archived")
+	}
+	if k.paused(o.agentID) {
+		return no("paused")
 	}
 	switch st := o.status(); st {
 	case "idle":

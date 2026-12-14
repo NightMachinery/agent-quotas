@@ -62,6 +62,9 @@ const (
 	// StatusCheckUnavailable is what the old worker printed when a tick
 	// failed; the daemon may log it.
 	StatusCheckUnavailable = "Check unavailable; no message sent"
+	// StatusPaused: the agent is paused (Pause until reset, or the quota
+	// reserve); its pause, not auto-continue, decides when it resumes.
+	StatusPaused = "paused; resumed when its pause ends"
 )
 
 // Engine runs Paseo registrations. Its zero value is not usable; use New.
@@ -76,6 +79,9 @@ type Engine struct {
 	Getenv func(string) string
 	// Now is the clock for registered_at; nil means time.Now.
 	Now func() time.Time
+	// Paused reports whether an agent is paused (internal/pause): a paused
+	// agent is neither continued nor retried. nil means none is.
+	Paused func(agentID string) bool
 
 	// Test seams, the Python tool's injectable functions.
 	storedFn     func(agentID, home string) (*Object, error)
@@ -479,6 +485,13 @@ func (e *Engine) tick(ctx context.Context, path string, batch *PollListing) (str
 		stored = NewObject()
 	}
 	setStatus := func(s string) { state.Set("status", s) }
+	if e.Paused != nil && e.Paused(agentID) {
+		if previous, _ := state.String("status"); previous == StatusPaused {
+			return StatusPaused, nil
+		}
+		setStatus(StatusPaused)
+		return StatusPaused, atomicWrite(path, state)
+	}
 	if batch != nil {
 		status, err := e.pollStatus(ctx, batch, state, stored, home, agentID)
 		if err != nil {

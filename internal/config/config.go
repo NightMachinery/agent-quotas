@@ -183,6 +183,10 @@ type Paseo struct {
 	RegistrationsDir string   `json:"registrations_dir,omitempty"`
 	SendBehavior     string   `json:"send_behavior,omitempty"`
 	Binary           string   `json:"paseo_binary,omitempty"`
+	// DeskCommand is agent-desk's command, where it is installed; a paused
+	// agent's resume prompt is what `<DeskCommand> prompt resume <id> --why
+	// <why> --since <time>` prints. "" sends `Continue.`.
+	DeskCommand string `json:"desk_command,omitempty"`
 	// DefaultAutoContinue enables auto-continue once for recently active main
 	// agents without a prior decision.
 	DefaultAutoContinue bool `json:"default_auto_continue,omitempty"`

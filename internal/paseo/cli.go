@@ -216,6 +216,13 @@ func (c CLI) Send(ctx context.Context, agentID, home, text, behavior string) err
 	return err
 }
 
+// Stop interrupts the agent's running turn (`paseo agent stop`); an idle
+// agent is left as it is.
+func (c CLI) Stop(ctx context.Context, agentID, home string) error {
+	_, err := c.run(ctx, home, []string{"agent", "stop", agentID, "--home", home})
+	return err
+}
+
 // SendArgv is the paseo argv (without the binary) of one send.
 func SendArgv(agentID, home, text, behavior string) []string {
 	return []string{"send", agentID, text, "--behavior", behavior, "--home", home, "--no-wait", "--json"}

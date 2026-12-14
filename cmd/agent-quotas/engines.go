@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/NightMachinery/agent-quotas/internal/daemon"
 	"github.com/NightMachinery/agent-quotas/internal/model"
 	"github.com/NightMachinery/agent-quotas/internal/paseo"
+	"github.com/NightMachinery/agent-quotas/internal/pause"
 )
 
 // engineQuotaMaxAge is how old a reading may be before an engine acting on
@@ -197,13 +199,26 @@ func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, sr
 	pquotas.holds = holds
 	var runs []func(context.Context)
 
+	pauses, err := pause.Open(pausesPath())
+	if err != nil {
+		return nil, fmt.Errorf("paused agents (%s): %w", pausesPath(), err)
+	}
 	var ps *paseoScheduler
 	var peng *paseo.Engine
 	if cfg.Paseo.AutoContinueEnabled() {
 		peng = paseo.New(cfg, pquotas)
+		peng.Paused = pauses.Paused
 		ps = newPaseoScheduler(peng, logger)
 		runs = append(runs, ps.run)
 	}
+	pe := paseo.New(cfg, pquotas)
+	pe.Paused = pauses.Paused
+	pz := &pauser{cfg: cfg, store: pauses, eng: pe, cli: paseo.CLI{Binary: cfg.Paseo.Binary}, changed: func(string) {
+		if ps != nil {
+			ps.request(paseoKick{all: true})
+		}
+	}}
+	pz.handlers(srv)
 	ns, neng := attachNative(cfg, d, quotas, logger)
 	if ns != nil {
 		runs = append(runs, ns.run)
@@ -213,7 +228,7 @@ func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, sr
 			ps.request(paseoKick{account: id})
 		}
 	})
-	runs = append(runs, attachKeeper(cfg, d, srv, pquotas, logger, func(path string) {
+	runs = append(runs, attachKeeper(cfg, d, srv, pquotas, pauses, logger, func(path string) {
 		if ps != nil {
 			ps.request(paseoKick{path: path})
 		}

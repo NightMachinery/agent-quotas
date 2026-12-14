@@ -906,6 +906,33 @@ the shell used (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_CONFIG_DIR`, `CODEX_THREAD_ID`
 `CODEX_HOME`, `ANTIGRAVITY_CONVERSATION_ID`, `TMUX_PANE`). `agent-quotas hook
 claude|agy [PANE]` reads the hook payload on stdin and kicks the daemon.
 
+## Paused agents
+
+A **paused** Paseo agent was stopped on purpose and is left alone until its
+pause ends: the keeper neither pings nor compacts it (`plan` and `sendable`
+answer "paused"), and the Paseo engine neither continues nor retries it
+(status `paused; resumed when its pause ends`). This daemon runs every
+automatic stop and resume of an agent; agent-desk shows pauses and starts
+them on the user's behalf.
+
+- **Store:** `<state dir>/pauses.json` (`internal/pause`), one record per
+  agent: why (`user`, or `reserve` for the quota reserve), when, its seat,
+  whether pausing interrupted a turn, and what ends it, exactly one of: a
+  usage window's reset (`weekly` or `5h`, with the reset time it was due at),
+  a fixed time, or (reserve) the account being clear again. The last 50
+  ended pauses are kept with how they ended (`resumed`, `released`, `woken`,
+  `gone`).
+- **API:** `GET /v1/pauses`; `POST /v1/pauses` records the pause, then
+  interrupts a running turn (`paseo agent stop`) unless `no_stop`;
+  `DELETE /v1/pauses/<id>` ends it, with `?resume=1` sending the resume
+  prompt first.
+- **CLI:** `agent-quotas pause AGENT_ID --window weekly|5h | --at TIME`,
+  `unpause AGENT_ID [--no-resume]`, `pauses [--json]`.
+- **Resume prompt:** with `paseo.desk_command` set (for example
+  `agent-desk`), what `<desk_command> prompt resume <id> --why <why> --since
+  <time>` prints, which names the agent's desk nodes and parent; otherwise
+  `Continue.`. A failing desk command sends nothing.
+
 ## Keeper: cache policy for idle Paseo agents
 
 The daemon is the one per-machine process that sends timed prompts to idle

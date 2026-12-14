@@ -817,3 +817,23 @@ func TestDefaultAutoContinueFollowsSetting(t *testing.T) {
 	set(agentB, true, "default", paseo.DefaultReset)
 	check(agentB, true, "default", "reset")
 }
+
+func TestPausedAgentIsNeitherPingedNorCompacted(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.Keeper.WarmHours = 1.5
+	h.agent(agentA, sessionA)
+	h.realTurn(sessionA, t0, small)
+	h.set(agentA, PolicyWarm)
+	paused := true
+	h.k.Engine.Paused = func(id string) bool { return paused && id == agentA }
+	if v := h.view(agentA); v.NextAction.Kind != ActNone || v.NextAction.Reason != "paused" {
+		t.Fatalf("plan %+v", v.NextAction)
+	}
+	h.now = t0 + ttl - lead + 1
+	h.step(agentA)
+	h.wantSends(0)
+	// Once the pause ends, the policy applies again.
+	paused = false
+	h.step(agentA)
+	h.wantSends(1)
+}

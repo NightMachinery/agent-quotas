@@ -18,6 +18,7 @@ import (
 	"github.com/NightMachinery/agent-quotas/internal/model"
 	"github.com/NightMachinery/agent-quotas/internal/opencode"
 	"github.com/NightMachinery/agent-quotas/internal/paseo"
+	"github.com/NightMachinery/agent-quotas/internal/pause"
 )
 
 // keeperSeats resolves an agent's identity to its seat from the store.
@@ -135,8 +136,9 @@ func claudeOverage(s model.Snapshot) bool {
 
 // attachKeeper adds the keeper's API to the daemon and returns its loop
 // (which only observes, for the read API, while the keeper is disabled).
-func attachKeeper(cfg *config.Config, d *daemon.Daemon, srv *daemon.Server, quotas quotaAdapter, logger *log.Logger, autoContinueChanged func(string)) func(context.Context) {
+func attachKeeper(cfg *config.Config, d *daemon.Daemon, srv *daemon.Server, quotas quotaAdapter, pauses *pause.Store, logger *log.Logger, autoContinueChanged func(string)) func(context.Context) {
 	eng := paseo.New(cfg, quotas)
+	eng.Paused = pauses.Paused
 	seats := keeperSeats{q: quotas, snap: func(ctx context.Context, id string) (model.Snapshot, error) {
 		return d.Get(ctx, id, false)
 	}, refresh: func(ctx context.Context, id string) (model.Snapshot, error) {

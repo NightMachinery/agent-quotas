@@ -1329,3 +1329,19 @@ func TestFileNameAndListFields(t *testing.T) {
 		t.Fatalf("pySplitJoin = %q", got)
 	}
 }
+
+func TestPausedAgentIsNotContinuedUntilItsPauseEnds(t *testing.T) {
+	h := newHarness(t)
+	paused := true
+	h.e.Paused = func(id string) bool { return paused && id == "agent-id" }
+	if s := h.tick(); s != StatusPaused {
+		t.Fatal(s)
+	}
+	if len(h.paseo.sent) != 0 {
+		t.Fatal("a paused agent was continued")
+	}
+	paused = false
+	if s := h.tick(); !strings.Contains(s, "sent") {
+		t.Fatal(s)
+	}
+}
