@@ -7,6 +7,7 @@ package keeper
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -100,6 +101,28 @@ type Seat struct {
 	Verdict     string   `json:"verdict"`
 	Overage     bool     `json:"overage"`
 	AvailableAt *float64 `json:"available_at,omitempty"`
+	// Peak is the fullest account-wide window, in percent, where known.
+	Peak *float64 `json:"peak,omitempty"`
+}
+
+// nearlyFull is the window use, in percent, at which a seat has too little
+// left to answer a send: the send would fail on the quota, and a failed
+// compaction leaves the context as big as it was.
+const nearlyFull = 98
+
+// freshSeatKey marks a context whose seat lookup should re-read a reading
+// older than a minute: the recheck right before a send.
+type freshSeatKey struct{}
+
+// WithFreshSeat asks Seats.Seat for a reading at most a minute old.
+func WithFreshSeat(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freshSeatKey{}, true)
+}
+
+// FreshSeat reports whether ctx asks for a fresh seat reading.
+func FreshSeat(ctx context.Context) bool {
+	v, _ := ctx.Value(freshSeatKey{}).(bool)
+	return v
 }
 
 // Seats resolves an agent's identity, and the model it runs, to its seat,
@@ -732,8 +755,14 @@ func (k *Keeper) sendable(o *obs, kind string, now float64) Sendable {
 	if o.seat != nil && o.seat.Verdict == model.Blocked {
 		return no("seat " + o.seat.Account + " blocked")
 	}
+	if o.seat != nil && o.seat.Peak != nil && *o.seat.Peak >= nearlyFull && !o.seat.Overage {
+		return no(fmt.Sprintf("seat %s nearly out of quota (%.0f%%): nothing would answer", o.seat.Account, *o.seat.Peak))
+	}
 	if o.failure != "" && o.failure != o.claimed() {
 		return no("unclaimed quota-failed turn (auto-continue's)")
+	}
+	if o.failure != "" && (o.seat == nil || o.seat.Verdict != model.Usable) {
+		return no("its last turn failed on quota, and its seat is not known to have room")
 	}
 	quiet := float64(k.Config.Keeper.QuietSeconds)
 	k.mu.Lock()

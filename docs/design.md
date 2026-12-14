@@ -972,8 +972,11 @@ provider-specific, often minutes. Overage is informational in practice: an overa
 - **sendable**: Paseo status `idle` (not `running`, not `error`), no pending
   permission, not archived, the agent's seat not `blocked` in the store (an
   `unknown` seat is sendable: a ping that fails costs nothing and is not
-  continued), no unclaimed quota-failed turn (that one belongs to
-  auto-continue), and quiet: the agent's lock was not held by anyone else in
+  continued), no account-wide window at 98% or more (unless a Claude seat
+  runs on extra usage: a send there would fail on the quota, and a failed
+  compaction leaves the context as big as it was), no unclaimed quota-failed
+  turn (that one belongs to auto-continue), no claimed one either unless the
+  seat reads `usable`, and quiet: the agent's lock was not held by anyone else in
   the last `keeper.quiet_seconds` (60) and Paseo's `lastUserMessageAt` is not
   within that window. An agent Paseo has unloaded (`closed`) is not sendable
   for pings (reloading it to keep a cache warm costs more than it saves); it is
@@ -1280,7 +1283,9 @@ an agent (the desk's deliveries in particular) should take it with `flock`
 keeper takes the lock without waiting; finding it held counts as someone
 else's send. It rechecks the agent under the lock and stays quiet for
 `quiet_seconds` after anyone else's hold or send, so a ping or `/compact`
-never lands right after a user message.
+never lands right after a user message. That recheck re-reads the seat's
+quota when the stored reading is more than a minute old, since a reading from
+a few minutes ago can still say usable after the account has run out.
 
 ## launchd
 

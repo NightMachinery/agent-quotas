@@ -22,8 +22,9 @@ import (
 
 // keeperSeats resolves an agent's identity to its seat from the store.
 type keeperSeats struct {
-	q    quotaAdapter
-	snap func(ctx context.Context, id string) (model.Snapshot, error)
+	q       quotaAdapter
+	snap    func(ctx context.Context, id string) (model.Snapshot, error)
+	refresh func(ctx context.Context, id string) (model.Snapshot, error)
 }
 
 // Seat implements keeper.Seats. An Antigravity seat's verdict is the
@@ -71,11 +72,37 @@ func (s keeperSeats) Seat(ctx context.Context, id paseo.Identity, modelID string
 	if err != nil {
 		return keeper.Seat{Account: account, Verdict: model.Unknown}, nil
 	}
+	if keeper.FreshSeat(ctx) && s.refresh != nil && (snap.FetchedAt == nil || float64(time.Now().Unix())-*snap.FetchedAt > freshSeatSeconds) {
+		// Right before a send: a reading taken minutes ago can say usable
+		// while the account has just run out.
+		if fresh, err := s.refresh(ctx, account); err == nil {
+			snap = fresh
+		}
+	}
 	verdict := snap.Verdict
 	if verdict == "" {
 		verdict = model.Unknown
 	}
-	return keeper.Seat{Account: account, Verdict: verdict, Overage: claudeOverage(snap)}, nil
+	return keeper.Seat{Account: account, Verdict: verdict, Overage: claudeOverage(snap), Peak: accountPeak(snap)}, nil
+}
+
+// freshSeatSeconds is how old a reading may be for the recheck before a
+// send, as for auto-continue's quota check.
+const freshSeatSeconds = 60
+
+// accountPeak is the fullest account-wide window's use, in percent.
+func accountPeak(s model.Snapshot) *float64 {
+	var peak *float64
+	for _, w := range s.Windows {
+		if w.Scope != model.ScopeAccount || w.UsedPercent == nil {
+			continue
+		}
+		if peak == nil || *w.UsedPercent > *peak {
+			p := *w.UsedPercent
+			peak = &p
+		}
+	}
+	return peak
 }
 
 // claudeOverage reports whether a Claude seat runs on extra usage: an
@@ -112,6 +139,8 @@ func attachKeeper(cfg *config.Config, d *daemon.Daemon, srv *daemon.Server, quot
 	eng := paseo.New(cfg, quotas)
 	seats := keeperSeats{q: quotas, snap: func(ctx context.Context, id string) (model.Snapshot, error) {
 		return d.Get(ctx, id, false)
+	}, refresh: func(ctx context.Context, id string) (model.Snapshot, error) {
+		return d.Get(ctx, id, true)
 	}}
 	k := keeper.New(cfg, eng, paseo.CLI{Binary: cfg.Paseo.Binary}, seats, logger)
 	k.AutoContinueChanged = autoContinueChanged

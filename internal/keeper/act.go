@@ -391,7 +391,7 @@ func (k *Keeper) act(ctx context.Context, o *obs, a Action) error {
 		return nil
 	}
 	defer unlock()
-	fresh, err := k.observe(ctx, o.agentID, o.home, true)
+	fresh, err := k.observe(WithFreshSeat(ctx), o.agentID, o.home, true)
 	if err != nil {
 		return err
 	}

@@ -200,6 +200,7 @@ func TestSendableGating(t *testing.T) {
 		}, "pending permission"},
 		{"closed (ping)", func(h *harness) { h.setInspect(agentA, "Status", "closed") }, "closed"},
 		{"blocked seat", func(h *harness) { h.seats.seat.Verdict = model.Blocked }, "blocked"},
+		{"nearly full seat", func(h *harness) { p := 99.0; h.seats.seat.Peak = &p }, "nearly out of quota"},
 		{"unclaimed quota failure", func(h *harness) {
 			h.appendT(sessionA, userLine(t0+10, "synthetic task"), limitLine(t0+11))
 		}, "quota-failed"},
@@ -247,6 +248,39 @@ func TestClaimedFailureDoesNotBlock(t *testing.T) {
 	}
 	if v := h.view(agentA); !v.Sendable.OK {
 		t.Fatalf("claimed failure still blocks: %+v", v.Sendable)
+	}
+}
+
+func TestNearlyFullOverageSeatIsSendable(t *testing.T) {
+	h := newHarness(t)
+	h.agent(agentA, sessionA)
+	h.realTurn(sessionA, t0, small)
+	h.set(agentA, PolicyWarm)
+	p := 100.0
+	h.seats.seat.Peak, h.seats.seat.Overage = &p, true
+	if v := h.view(agentA); !v.Sendable.OK {
+		t.Fatalf("overage seat refused: %+v", v.Sendable)
+	}
+}
+
+func TestClaimedFailureOnUnknownSeatBlocks(t *testing.T) {
+	h := newHarness(t)
+	h.agent(agentA, sessionA)
+	h.realTurn(sessionA, t0, small)
+	h.appendT(sessionA, userLine(t0+10, "synthetic task"), limitLine(t0+11))
+	h.set(agentA, PolicyWarm)
+	o, err := h.k.observe(context.Background(), agentA, h.home, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, _ := paseo.ReadObject(h.path(agentA))
+	state.Set("claimed_failure", o.failure)
+	if err := paseo.AtomicWrite(h.path(agentA), state); err != nil {
+		t.Fatal(err)
+	}
+	h.seats.seat.Verdict = model.Unknown
+	if v := h.view(agentA); v.Sendable.OK || !contains(v.Sendable.Reason, "failed on quota") {
+		t.Fatalf("sendable %+v", v.Sendable)
 	}
 }
 
