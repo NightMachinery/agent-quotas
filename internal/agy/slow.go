@@ -111,8 +111,8 @@ func zshCaps(s string) string {
 
 // parseUsage reads `agy -p /usage`: tab-separated group, label, percent
 // left and ISO reset per row. Banner and upsell lines are skipped, as is a
-// row whose percent is not a number; a reset time that does not parse fails
-// the whole read, as gdate did.
+// row whose percent is not a number; an empty reset time is unknown, and one
+// that does not parse fails the whole read, as gdate did.
 func parseUsage(out string) ([]usageRow, error) {
 	var rows []usageRow
 	for _, line := range strings.Split(out, "\n") {
@@ -131,13 +131,20 @@ func parseUsage(out string) ([]usageRow, error) {
 		if err != nil {
 			continue
 		}
-		t, err := parseISO(f[3])
-		if err != nil {
-			return nil, fmt.Errorf("unreadable reset time %q: %w", f[3], err)
+		// An empty reset is a window with no reset scheduled (one not used
+		// since it last reset): unknown, 0. Only a reset that is there but
+		// does not parse fails the read.
+		var resets int64
+		if strings.TrimSpace(f[3]) != "" {
+			t, err := parseISO(f[3])
+			if err != nil {
+				return nil, fmt.Errorf("unreadable reset time %q: %w", f[3], err)
+			}
+			resets = t.Unix()
 		}
 		rows = append(rows, usageRow{
 			Group: f[0], Label: f[1], Remaining: remaining,
-			ResetsAt: t.Unix(), ISO: f[3], BucketID: BucketID(f[0], f[1]),
+			ResetsAt: resets, ISO: strings.TrimSpace(f[3]), BucketID: BucketID(f[0], f[1]),
 		})
 	}
 	return rows, nil
