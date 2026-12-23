@@ -90,6 +90,8 @@ type Paseo interface {
 	Send(ctx context.Context, agentID, home, text, behavior string) error
 	Logs(ctx context.Context, agentID, home string, since time.Time) ([]*paseo.Object, error)
 	List(ctx context.Context, home string) ([]*paseo.Object, error)
+	// ListAll is List with the agents Paseo keeps in the background.
+	ListAll(ctx context.Context, home string) ([]*paseo.Object, error)
 }
 
 // Seat is the quota seat an agent runs on. AvailableAt (Unix seconds) is

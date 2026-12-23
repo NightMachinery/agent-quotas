@@ -42,6 +42,8 @@ type fakePaseo struct {
 	inspects map[string]*paseo.Object
 	logs     map[string][]*paseo.Object
 	list     []*paseo.Object
+	hidden   []*paseo.Object // in the background: only ListAll has them
+	allErr   error           // ListAll's
 	sent     []sentMsg
 	sendErr  error
 	inspErr  error
@@ -117,6 +119,16 @@ func (f *fakePaseo) List(context.Context, string) ([]*paseo.Object, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]*paseo.Object(nil), f.list...), nil
+}
+
+func (f *fakePaseo) ListAll(context.Context, string) ([]*paseo.Object, error) {
+	f.count("listall")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.allErr != nil {
+		return nil, f.allErr
+	}
+	return append(append([]*paseo.Object(nil), f.list...), f.hidden...), nil
 }
 
 func (f *fakePaseo) sends() []sentMsg {

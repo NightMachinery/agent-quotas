@@ -589,6 +589,48 @@ func TestDefaultPolicyFilter(t *testing.T) {
 	}
 }
 
+// An agent Paseo keeps in the background is listed with its seat, but gets no
+// default policy; a Paseo that cannot list those still lists the rest.
+func TestListingHasBackgroundAgents(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.Keeper.DefaultPolicy = PolicyWarm
+	h.cfg.Paseo.DefaultAutoContinue = true
+	h.now = t0 + 3600
+	for id, session := range map[string]string{agentA: sessionA, agentB: sessionB} {
+		h.agent(id, session)
+		h.realTurn(session, h.now-60, small)
+	}
+	h.paseo.list = []*paseo.Object{paseo.Obj("id", agentA, "status", "idle")}
+	h.paseo.hidden = []*paseo.Object{paseo.Obj("id", agentB, "status", "idle")}
+	listed := func() map[string]View {
+		t.Helper()
+		agents, err := h.k.Agents(context.Background(), h.home, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]View{}
+		for _, v := range agents {
+			out[v.ID] = v
+		}
+		return out
+	}
+	h.k.RefreshListing(context.Background())
+	if v, ok := listed()[agentB]; !ok || v.Provider == "" {
+		t.Fatalf("background agent: %+v", v)
+	}
+	if h.cache(agentA) == nil {
+		t.Fatal("no default policy for the shown agent")
+	}
+	if _, err := os.Stat(h.path(agentB)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a default was written for the background agent")
+	}
+	h.paseo.allErr = errors.New("unknown option --background")
+	h.k.RefreshListing(context.Background())
+	if _, ok := listed()[agentA]; !ok {
+		t.Fatal("nothing listed without --background")
+	}
+}
+
 func TestDisabledKeeperReadsButRefusesActs(t *testing.T) {
 	h := newHarness(t)
 	off := false

@@ -292,10 +292,20 @@ func (k *Keeper) runListing(ctx context.Context, home string) {
 
 func (k *Keeper) refreshListing(ctx context.Context, home string) error {
 	lctx, cancel := context.WithTimeout(ctx, 2*observeTimeout)
-	list, err := k.Paseo.List(lctx, home)
-	cancel()
+	defer cancel()
+	// shown is what the default policy applies to; list also has the
+	// background agents, which a caller needs a seat for but whose caches
+	// nobody asked to keep warm.
+	shown, err := k.Paseo.List(lctx, home)
 	if err != nil {
 		return err
+	}
+	list, err := k.Paseo.ListAll(lctx, home)
+	if errors.Is(err, paseo.ErrCommandUnavailable) {
+		return err
+	}
+	if err != nil { // a Paseo without --background
+		list = shown
 	}
 	m := k.mem()
 	m.mu.Lock()
@@ -333,7 +343,7 @@ func (k *Keeper) refreshListing(ctx context.Context, home string) error {
 		k.dispatch(ctx, key(home, id), func(ctx context.Context) { _, _ = k.observeStore(ctx, id, home) }, &wg)
 	}
 	wg.Wait()
-	k.applyDefault(ctx, home, list)
+	k.applyDefault(ctx, home, shown)
 	return nil
 }
 

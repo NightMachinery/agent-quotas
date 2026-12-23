@@ -282,9 +282,19 @@ func timelineItems(out []byte) ([]*Object, error) {
 }
 
 // List is `paseo ls -g --json --home <home>`: the non-archived agents of
-// every directory.
+// every directory, without those Paseo keeps in the background.
 func (c CLI) List(ctx context.Context, home string) ([]*Object, error) {
-	out, err := c.run(ctx, home, []string{"ls", "-g", "--json", "--home", home})
+	return c.list(ctx, home)
+}
+
+// ListAll is List with the background agents, and the agents in background
+// workspaces, which `paseo ls` leaves out unless it is asked for them.
+func (c CLI) ListAll(ctx context.Context, home string) ([]*Object, error) {
+	return c.list(ctx, home, "--background")
+}
+
+func (c CLI) list(ctx context.Context, home string, more ...string) ([]*Object, error) {
+	out, err := c.run(ctx, home, append([]string{"ls", "-g", "--json", "--home", home}, more...))
 	if err != nil {
 		return nil, err
 	}

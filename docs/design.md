@@ -1160,7 +1160,9 @@ Read (answered with the keeper disabled too, always from memory; see
   `{schema_version, generated_at, keeper_enabled, [listed_at,] agents:
   [Agent]}`: every agent with a file (`policy` filters; `any` means not
   `off`), plus, with `all=1`, every agent the last `paseo ls` of that home
-  listed; `listed_at` (only with `all=1`) is when that listing ran, absent
+  listed, with the background agents and those in background workspaces
+  (`--background`); the default cache policy and the default auto-continue
+  apply only to what a plain `paseo ls` shows; `listed_at` (only with `all=1`) is when that listing ran, absent
   before the first.
 - `GET /v1/agents/{id}[?home=DIR]` → `{schema_version, generated_at, agent: Agent}`.
   Returns 404 when Paseo does not know the agent.
