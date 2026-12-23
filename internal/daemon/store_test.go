@@ -259,6 +259,27 @@ func TestNextPollWakesAtBlockedReset(t *testing.T) {
 	}
 }
 
+// A blocked account with an unused reset is read every minute, since its
+// owner may spend the reset at any moment; without one, at the interval.
+func TestNextPollWatchesASavedReset(t *testing.T) {
+	r := &fakeReader{provider: model.Codex, names: []string{"a"}}
+	d, c := newTestDaemon(t, r)
+	for _, tc := range []struct {
+		verdict string
+		resets  int
+		want    time.Duration
+	}{{model.Blocked, 1, time.Minute}, {model.Blocked, 0, 5 * time.Minute}, {model.Usable, 1, 5 * time.Minute}} {
+		r.set(func(model.AccountRef, bool) (model.Snapshot, error) {
+			return model.Snapshot{Verdict: tc.verdict, SavedResets: tc.resets, BlockedUntil: model.F(model.Unix(c.now().Add(72 * time.Hour)))}, nil
+		})
+		c.add(10 * time.Second) // past the floor for forced reads
+		d.Get(context.Background(), "codex:a", true)
+		if got := d.nextPoll(d.accounts["codex:a"]).Sub(c.now()); got != tc.want {
+			t.Errorf("%s with %d resets: next poll in %v, want %v", tc.verdict, tc.resets, got, tc.want)
+		}
+	}
+}
+
 func TestPersistAndRestore(t *testing.T) {
 	dir := t.TempDir()
 	r := &fakeReader{provider: model.Agy, names: []string{"m"}}

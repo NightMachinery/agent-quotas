@@ -107,7 +107,10 @@ type Snapshot struct {
 	Active         *bool    `json:"active"`
 	Windows        []Window `json:"windows"`
 	// Credit is the remaining prepaid balance, for seats that have one.
-	Credit      *Credit         `json:"credit,omitempty"`
+	Credit *Credit `json:"credit,omitempty"`
+	// SavedResets is how many unused resets the account holds (Codex's "Full
+	// reset" grants): its owner can end a block at any moment with one.
+	SavedResets int             `json:"saved_resets,omitempty"`
 	Notes       []Note          `json:"notes"`
 	FetchedAt   *float64        `json:"fetched_at"`
 	Source      string          `json:"source"`

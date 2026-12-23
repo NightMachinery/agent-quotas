@@ -481,6 +481,7 @@ func fillSnapshot(snap *model.Snapshot, st authStatus, d display, now time.Time)
 		snap.Notes = append(snap.Notes, model.Note{Severity: model.Info, Text: "Credits: " + line})
 	}
 	if rc := getResetCredits(st.rateResult()); rc.AvailableCount > 0 {
+		snap.SavedResets = int(rc.AvailableCount)
 		sev := model.Info
 		text := fmt.Sprintf("Reset credits: %d available", rc.AvailableCount)
 		var titles []string

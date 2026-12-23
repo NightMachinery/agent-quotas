@@ -130,7 +130,7 @@ JSON, every key optional:
     "config_dir": "", "data_dir": "",
     "min_interval_s": 300, "lookback_days": 40, "sqlite3_binary": "sqlite3"
   },
-  "poll": {"force_floor_s": 5, "backoff_max_s": 1800},
+  "poll": {"force_floor_s": 5, "backoff_max_s": 1800, "blocked_grace_s": 90, "saved_reset_s": 60},
   "paseo": {"homes": ["~/.paseo"], "registrations_dir": "", "send_behavior": "", "default_auto_continue": false,
             "transient_resumes": true},
   "keeper": {"enabled": false, "default_policy": "off", "ttl_seconds": {"claude": 3600, "codex": 1800},
@@ -185,6 +185,7 @@ Snapshot:
              "spent_today": 1.25, "spent_week": 3.5, "spent_month": 7.75},
                                    // prepaid balance; OpenRouter only, else absent
   "notes": [{"severity": "info|warning|alarm", "text": "..."}],
+  "saved_resets": 1,               // unused resets the account holds; absent when none
   "fetched_at": 1789000000.0,      // when the data was produced upstream, or null
   "source": "api",                 // api | api-cache | config-cache | app-server | statusline | slow | snapshot-file | opencode-turns | plan-usage | seat-api
   "stale": false,
@@ -409,6 +410,9 @@ One goroutine per account. The next poll is the earliest of:
 - for a blocked account, `blocked_until + grace` (grace 90 s), so a reset is
   seen within about a minute and auto-continue fires on time (this replaces the
   sleeping one-shot jobs of the old engines);
+- for a blocked account that holds an unused reset (`saved_resets`, Codex's
+  "Full reset" grants), `last_attempt + saved_reset_s` (60 s): the owner can
+  spend the reset at any moment, and nothing announces it;
 - a wake-up: a forced refresh, a hook kick, or a registration change.
 
 Back-off: on HTTP 429 or a transport error the account waits

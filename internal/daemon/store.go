@@ -310,6 +310,11 @@ func (d *Daemon) nextPoll(a *account) time.Time {
 
 func (d *Daemon) nextPollLocked(a *account) time.Time {
 	interval := d.minInterval(a.ref.Provider)
+	if a.hasData && a.snap.Verdict == model.Blocked && a.snap.SavedResets > 0 {
+		if s := time.Duration(d.cfg.Poll.SavedResetS) * time.Second; s > 0 && s < interval {
+			interval = s
+		}
+	}
 	var next time.Time
 	if a.lastAttempt.IsZero() {
 		// Never attempted in this process: honour a saved reading's age.

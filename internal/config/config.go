@@ -171,6 +171,10 @@ type Poll struct {
 	// BlockedGraceS is how long after a blocking window's reset the account
 	// is polled again.
 	BlockedGraceS int `json:"blocked_grace_s,omitempty"`
+	// SavedResetS is how often a blocked account that holds an unused reset
+	// is polled: its owner may spend the reset at any moment, and nothing
+	// announces it.
+	SavedResetS int `json:"saved_reset_s,omitempty"`
 }
 
 // Paseo configures the Paseo auto-continue engine.
@@ -449,6 +453,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Poll.BlockedGraceS == 0 {
 		c.Poll.BlockedGraceS = 90
+	}
+	if c.Poll.SavedResetS == 0 {
+		c.Poll.SavedResetS = 60
 	}
 	if len(c.Paseo.Homes) == 0 {
 		c.Paseo.Homes = []string{"~/.paseo"}
