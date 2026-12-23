@@ -62,6 +62,7 @@ func init() {
 		{"pause", "pause a Paseo agent until a reset or a time: pause AGENT_ID --window weekly|5h | --at TIME", cmdPause},
 		{"unpause", "end a pause, resuming the agent: unpause AGENT_ID [--no-resume]", cmdUnpause},
 		{"pauses", "the paused agents: pauses [--json]", cmdPauses},
+		{"resets", "unused limit resets: resets [--json] | add ACCOUNT --expires TIME | remove ID | use ACCOUNT RESET_ID --yes", cmdResets},
 		{"hook", "agent hook entry point: hook claude|agy [PANE] < payload", cmdHook},
 		{"install", "install and start the launchd agent: install [--print]", cmdInstall},
 		{"uninstall", "stop and remove the launchd agent", cmdUninstall},

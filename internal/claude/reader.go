@@ -308,6 +308,8 @@ type legacyRow struct {
 	CloudCredit    *cloudCredit    `json:"cloud_credit"`
 	Cache          legacyCache     `json:"cache"`
 	Raw            json.RawMessage `json:"raw"`
+	// Resets are the unused resets entered by hand (internal/resets).
+	Resets []model.SavedReset `json:"resets,omitempty"`
 }
 
 func buildRow(name string, tok *tokenInfo, res *fetchResult, warnings []string, kc keychainInfo, now float64, loc *time.Location) legacyRow {

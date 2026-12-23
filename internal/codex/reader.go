@@ -198,7 +198,7 @@ type readResult struct {
 }
 
 // gatherForAuthFile is gather_status_for_auth_file.
-func (r *Reader) gatherForAuthFile(ctx context.Context, src authSource, authFile, configHome string, recovered *authSource) (readResult, error) {
+func (r *Reader) gatherForAuthFile(ctx context.Context, src authSource, authFile, configHome string, recovered *authSource, acts ...sessionAct) (readResult, error) {
 	tmp, err := os.MkdirTemp("", "codex-status-")
 	if err != nil {
 		return readResult{}, err
@@ -208,7 +208,7 @@ func (r *Reader) gatherForAuthFile(ctx context.Context, src authSource, authFile
 		return readResult{}, err
 	}
 	before, _ := fileBytes(filepath.Join(tmp, "auth.json"))
-	sess, err := runSession(ctx, r.Launcher, r.argv(), r.env(tmp), r.timeout())
+	sess, err := runSession(ctx, r.Launcher, r.argv(), r.env(tmp), r.timeout(), acts...)
 	if err != nil {
 		return readResult{}, err
 	}
@@ -250,8 +250,8 @@ func buildSuccessStatus(src authSource, sess sessionResult, authFile string, rec
 }
 
 // gatherOnce is gather_status_once for a source with a path.
-func (r *Reader) gatherOnce(ctx context.Context, src authSource) (readResult, error) {
-	res, err := r.gatherForAuthFile(ctx, src, src.Path, filepath.Dir(src.Path), nil)
+func (r *Reader) gatherOnce(ctx context.Context, src authSource, acts ...sessionAct) (readResult, error) {
+	res, err := r.gatherForAuthFile(ctx, src, src.Path, filepath.Dir(src.Path), nil, acts...)
 	if err == nil {
 		return res, nil
 	}
@@ -268,7 +268,7 @@ func (r *Reader) gatherOnce(ctx context.Context, src authSource) (readResult, er
 		label = filepath.Base(recPath)
 	}
 	rec := &authSource{Path: recPath, Label: label, DisplayPath: homeRelative(recPath, r.home())}
-	res, err = r.gatherForAuthFile(ctx, src, recPath, filepath.Dir(src.Path), rec)
+	res, err = r.gatherForAuthFile(ctx, src, recPath, filepath.Dir(src.Path), rec, acts...)
 	if err != nil {
 		return res, err
 	}

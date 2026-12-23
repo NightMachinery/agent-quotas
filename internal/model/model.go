@@ -110,7 +110,10 @@ type Snapshot struct {
 	Credit *Credit `json:"credit,omitempty"`
 	// SavedResets is how many unused resets the account holds (Codex's "Full
 	// reset" grants): its owner can end a block at any moment with one.
-	SavedResets int             `json:"saved_resets,omitempty"`
+	SavedResets int `json:"saved_resets,omitempty"`
+	// Resets are unused resets the owner entered by hand, for a provider
+	// whose usage data does not list them (Claude).
+	Resets      []SavedReset    `json:"resets,omitempty"`
 	Notes       []Note          `json:"notes"`
 	FetchedAt   *float64        `json:"fetched_at"`
 	Source      string          `json:"source"`
@@ -119,6 +122,13 @@ type Snapshot struct {
 	Error       *string         `json:"error"`
 	Native      json.RawMessage `json:"native,omitempty"`
 	Poll        PollInfo        `json:"poll"`
+}
+
+// SavedReset is one unused reset of an account's limits.
+type SavedReset struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title,omitempty"`
+	ExpiresAt *float64 `json:"expires_at"`
 }
 
 // Document is the answer to a read of several accounts.

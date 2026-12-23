@@ -59,6 +59,9 @@ func LegacyRow(s model.Snapshot, fromDaemonCache bool) json.RawMessage {
 		row.Cache.StaleReason = model.S(*s.StaleReason)
 		changed = true
 	}
+	if len(s.Resets) > 0 {
+		row.Resets, changed = s.Resets, true
+	}
 	if !changed {
 		return s.Native
 	}

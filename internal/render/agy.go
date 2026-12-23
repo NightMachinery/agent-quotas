@@ -267,7 +267,7 @@ type accountView struct {
 	// more of this account (from _display_connect); "" for none.
 	Connect string
 	// Resets are the unused resets the account holds (from
-	// _display_resets): when each expires, or nil when unknown.
+	// _display_resets), each a resetRow.
 	Resets []any
 }
 
@@ -306,13 +306,7 @@ func (a accountView) object() *Object {
 		o.Set("connect", a.Connect)
 	}
 	if len(a.Resets) > 0 {
-		resets := []any{}
-		for _, at := range a.Resets {
-			ro := NewObject()
-			ro.Set("expires_at", at)
-			resets = append(resets, ro)
-		}
-		o.Set("resets", resets)
+		o.Set("resets", a.Resets)
 	}
 	return o
 }

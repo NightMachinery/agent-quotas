@@ -53,6 +53,9 @@ type sessionResult struct {
 	Rate    *obj
 }
 
+// sessionAct is something to do in a session once the rate limits are read.
+type sessionAct func(c Conn, rate *obj, deadline time.Time) error
+
 // sessionTimeouts are the deadlines of one session.
 func sessionDeadlines(start time.Time, timeout time.Duration) (overall, account time.Time) {
 	if timeout < time.Second {
@@ -140,7 +143,9 @@ func rpcRequest(c Conn, method, id string, deadline time.Time, params any, inclu
 }
 
 // runSession runs one app-server session, as run_codex_session does.
-func runSession(ctx context.Context, l Launcher, argv, env []string, timeout time.Duration) (sessionResult, error) {
+//
+// Each act runs after the rate limits are read, in the same session.
+func runSession(ctx context.Context, l Launcher, argv, env []string, timeout time.Duration, acts ...sessionAct) (sessionResult, error) {
 	overall, accountDeadline := sessionDeadlines(time.Now(), timeout)
 	conn, err := l.Launch(ctx, argv, env)
 	if err != nil {
@@ -177,6 +182,11 @@ func runSession(ctx context.Context, l Launcher, argv, env []string, timeout tim
 		rate, err := rpcRequest(conn, "account/rateLimits/read", "3", overall, nil, true)
 		if err != nil {
 			return sessionResult{}, err
+		}
+		for _, act := range acts {
+			if err := act(conn, rate, overall); err != nil {
+				return sessionResult{}, err
+			}
 		}
 		return sessionResult{Init: initResult, Account: account, Rate: rate}, nil
 	}()

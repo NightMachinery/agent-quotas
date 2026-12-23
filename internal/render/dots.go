@@ -20,8 +20,8 @@ const maxDots = 4
 func dotsOf(resets []any, now float64) []string {
 	var days []float64
 	unknown := 0
-	for _, at := range resets {
-		e, ok := asNumLoose(at)
+	for _, x := range resets {
+		e, ok := asNumLoose(asObject(x).Get("expires_at"))
 		switch {
 		case !ok || !finite(e.F):
 			unknown++

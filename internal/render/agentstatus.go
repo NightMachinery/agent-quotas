@@ -41,6 +41,20 @@ func baseAccount(name, tier, email, errValue any, source string) *Object {
 	return a
 }
 
+// resetRow is one unused reset: its id ("" when the provider gives none, so
+// it cannot be used from here), its title and when it expires, if known.
+func resetRow(id, title, expiresAt any) *Object {
+	o := NewObject()
+	if n, ok := asNumLoose(expiresAt); ok && finite(n.F) {
+		o.Set("expires_at", expiresAt)
+	} else {
+		o.Set("expires_at", nil)
+	}
+	o.Set("id", Clean(id))
+	o.Set("title", Clean(title))
+	return o
+}
+
 func addNote(account *Object, severity, text string) {
 	account.Set("_display_notes", append(asList(account.Get("_display_notes")), []any{severity, text}))
 }
@@ -204,6 +218,18 @@ func claudeAccounts(report any, now float64, loc *time.Location) []*Object {
 				addNote(account, "dim", cloudCreditNote(credit, now, loc))
 			}
 		}
+		// Resets the owner entered by hand (agent-quotas resets add).
+		var resets []any
+		for _, x := range asList(row.Get("resets")) {
+			r := needObject(x)
+			resets = append(resets, resetRow(r.Get("id"), r.Get("title"), r.Get("expires_at")))
+			if e, ok := asNumLoose(r.Get("expires_at")); ok {
+				addNote(account, "dim", "Limit reset available: "+strOf(or(r.Get("title"), "reset"))+", expires in "+Duration(math.Max(0, e.F-now)))
+			}
+		}
+		if len(resets) > 0 {
+			account.Set("_display_resets", resets)
+		}
 		if len(asList(account.Get("buckets"))) == 0 && !truthy(account.Get("error")) {
 			addNote(account, "warning", "No usage windows reported")
 		}
@@ -322,7 +348,7 @@ func codexAccounts(report any, now float64) []*Object {
 			var titles []string
 			seen := map[string]bool{}
 			var expiries []float64
-			var resets []any // when each unused reset expires; nil when unknown
+			var resets []any
 			for _, g := range iterList(getOr(credits, "credits", []any{})) {
 				grant := needObject(g)
 				if s, _ := grant.Get("status").(string); s != "available" {
@@ -337,15 +363,13 @@ func codexAccounts(report any, now float64) []*Object {
 				}
 				if e, ok := asNumLoose(grant.Get("expiresAt")); ok {
 					expiries = append(expiries, e.F)
-					resets = append(resets, e)
-				} else {
-					resets = append(resets, nil)
 				}
+				resets = append(resets, resetRow(grant.Get("id"), grant.Get("title"), grant.Get("expiresAt")))
 			}
 			// Codex may count grants it does not describe.
 			if n, ok := asNumLoose(credits.Get("availableCount")); ok {
 				for float64(len(resets)) < math.Min(n.F, maxDots) {
-					resets = append(resets, nil)
+					resets = append(resets, resetRow(nil, nil, nil))
 				}
 			}
 			account.Set("_display_resets", resets)

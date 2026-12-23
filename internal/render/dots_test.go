@@ -2,22 +2,26 @@ package render
 
 import (
 	"bytes"
+	"encoding/json"
 	"image/png"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 var sgr = regexp.MustCompile("\033\\[[0-9;]*m")
 
+func at(expires any) *Object { return resetRow("id", "Full reset", expires) }
+
 func TestDotsOf(t *testing.T) {
 	const day = 86400
-	got := dotsOf([]any{nil, Float(now0 + 12.9*day), Float(now0 - 5), Float(now0 + 0.5*day), Float(now0 + 400*day)}, now0)
+	got := dotsOf([]any{at(nil), at(Float(now0 + 12.9*day)), at(Float(now0 - 5)), at(Float(now0 + 0.5*day)), at(Float(now0 + 400*day))}, now0)
 	if strings.Join(got, ",") != "0,12,99," {
 		t.Fatalf("dots: %q", got)
 	}
-	if n := len(dotsOf([]any{nil, nil, nil, nil, nil, nil}, now0)); n != maxDots {
+	if n := len(dotsOf([]any{at(nil), at(nil), at(nil), at(nil), at(nil), at(nil)}, now0)); n != maxDots {
 		t.Fatalf("%d dots", n)
 	}
 }
@@ -25,7 +29,7 @@ func TestDotsOf(t *testing.T) {
 // An unused reset reaches the JSON document and the dial from Codex's row.
 func TestCodexResetsReachTheReport(t *testing.T) {
 	a := radialAccount("cis", 10, 20)
-	a.Set("_display_resets", []any{Float(now0 + 9.5*86400), nil})
+	a.Set("_display_resets", []any{at(Float(now0 + 9.5*86400)), at(nil)})
 	view := accountModel(a, now0)
 	resets := asList(view.object().Get("resets"))
 	if len(resets) != 2 || asObject(resets[1]).Get("expires_at") != nil {
@@ -52,6 +56,20 @@ func TestCodexResetsReachTheReport(t *testing.T) {
 	}
 	if strings.Contains(bare, "48;2;227") {
 		t.Fatal("dots without resets")
+	}
+}
+
+// A reset entered for a Claude account reaches its row like Codex's own.
+func TestEnteredResetsReachTheReport(t *testing.T) {
+	env := Envelope{Agent: "claude", Report: json.RawMessage(`[{"profile": "default", "source": "api", "plan": "pro", "windows": [], "resets": [{"id": "manual-1", "title": "Full reset", "expires_at": 1700200000}]}]`)}
+	got, err := agentStatusJSON([]Envelope{env}, time.Unix(goldenNow, 0), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"resets": [{"expires_at": 1700200000, "id": "manual-1", "title": "Full reset"}]`, "Limit reset available: Full reset, expires in 2d 7h"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("lacks %s: %s", want, got)
+		}
 	}
 }
 

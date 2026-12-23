@@ -78,6 +78,10 @@ read. The old reports keep their shapes as subcommands, so a caller can switch
 by changing the command name: `claude-code-usage`, `codex-status`,
 `agy-status` and `agent-status` (each with `--json`).
 
+`agent-quotas resets` lists the unused limit resets your accounts hold. Codex
+reports its own; enter a Claude one with `agent-quotas resets add
+claude:default --expires '2026-01-31 09:00'` to see it in `agent-status`.
+
 Auto-continue:
 
 ```sh

@@ -36,6 +36,16 @@ type Options struct {
 	DiscoverEvery time.Duration
 	// NoPersist disables snapshots.json and transitions.jsonl (tests).
 	NoPersist bool
+	// Entered holds the resets entered by hand; nil for none.
+	Entered EnteredResets
+}
+
+// EnteredResets are the unused resets the owner entered (internal/resets).
+type EnteredResets interface {
+	// For is an account's entered resets, soonest to expire first.
+	For(account string) []model.SavedReset
+	// Seen is told of each new reading, with the one before it.
+	Seen(prev, cur model.Snapshot)
 }
 
 // Daemon is the store and its pollers.
@@ -463,6 +473,9 @@ func (d *Daemon) apply(a *account, snap model.Snapshot, err error) (*model.Trans
 	switch {
 	case err == nil:
 		fixIdentity(&snap, a.ref)
+		if d.opts.Entered != nil && hadData {
+			d.opts.Entered.Seen(a.snap, snap)
+		}
 		a.snap = snap
 		a.hasData = true
 		a.failures = 0
@@ -568,6 +581,9 @@ func (d *Daemon) decorate(a *account) model.Snapshot {
 	}
 	p.NextPollAt = model.F(model.Unix(d.nextPollLocked(a)))
 	s.Poll = p
+	if d.opts.Entered != nil {
+		s.Resets = d.opts.Entered.For(a.ref.ID)
+	}
 	s.Windows = append([]model.Window(nil), s.Windows...)
 	return s
 }

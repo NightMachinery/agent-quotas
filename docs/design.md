@@ -185,7 +185,8 @@ Snapshot:
              "spent_today": 1.25, "spent_week": 3.5, "spent_month": 7.75},
                                    // prepaid balance; OpenRouter only, else absent
   "notes": [{"severity": "info|warning|alarm", "text": "..."}],
-  "saved_resets": 1,               // unused resets the account holds; absent when none
+  "saved_resets": 1,               // unused resets the provider reports; absent when none
+  "resets": [{"id": "manual-1a2b3c4d", "title": "Full reset", "expires_at": 1789003600}], // entered by hand; absent when none
   "fetched_at": 1789000000.0,      // when the data was produced upstream, or null
   "source": "api",                 // api | api-cache | config-cache | app-server | statusline | slow | snapshot-file | opencode-turns | plan-usage | seat-api
   "stale": false,
@@ -938,6 +939,38 @@ them on the user's behalf.
   `agent-desk`), what `<desk_command> prompt resume <id> --why <why> --since
   <time>` prints, which names the agent's desk nodes and parent; otherwise
   `Continue.`. A failing desk command sends nothing.
+
+## Unused resets
+
+Codex and Claude sometimes grant a limit reset that the owner can spend when
+they like. `agent-status` shows each as a golden dot, and `agent-quotas resets`
+lists them.
+
+- **Codex** reports its own (`rateLimitResetCredits`), and its app-server can
+  spend one: `account/rateLimitResetCredit/consume`, wrapped by
+  `codex.Reader.UseReset`. It cannot be undone, so it needs the reset's id
+  (never "the next one") and runs only when the reading in the same session
+  lists that id as available. The attempt's idempotency key is kept while its
+  outcome is unknown, so a retry repeats the attempt. The account is read again
+  afterwards, which lets rotation and auto-continue act on it.
+- **Claude** shows resets only on claude.ai (Settings, Usage). The usage
+  endpoint does not mention them, Claude Code cannot use them, and there is no
+  documented call. Reaching the private one would mean holding a claude.ai
+  session, which opens the whole account, so it is not done. The owner enters
+  one with `resets add claude:default --expires TIME`. It goes when it
+  expires, on `resets remove ID`, or when a reading shows it was used: the
+  weekly window empties while its reset time stays (`resets.Used`; a reset
+  leaves the weekly day and time alone).
+- **Files** in the state directory: `resets.json` (entered ones) and
+  `resets-used.jsonl` (every attempt to use one: account, id, who asked,
+  outcome).
+- **Socket:** `GET /v1/resets` (entered), `POST /v1/resets` (`{account, title,
+  expires_at}`), `DELETE /v1/resets/{id}`, `POST /v1/resets/use` (`{account,
+  reset, by}`, answered with `{used, outcome, message}`). An account's snapshot
+  has the entered ones as `resets`.
+- **Who may use one:** `resets use` needs `--yes` and refuses to run in a
+  coding agent's session. That stops an agent from doing it by mistake; it is
+  no wall against a program running as the owner, which could call Codex itself.
 
 ## Keeper: cache policy for idle Paseo agents
 
