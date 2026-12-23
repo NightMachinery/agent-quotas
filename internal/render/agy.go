@@ -266,6 +266,9 @@ type accountView struct {
 	// Connect names a credential the desk's Connect dialog can add to show
 	// more of this account (from _display_connect); "" for none.
 	Connect string
+	// Resets are the unused resets the account holds (from
+	// _display_resets): when each expires, or nil when unknown.
+	Resets []any
 }
 
 func (a accountView) object() *Object {
@@ -301,6 +304,15 @@ func (a accountView) object() *Object {
 	}
 	if a.Connect != "" {
 		o.Set("connect", a.Connect)
+	}
+	if len(a.Resets) > 0 {
+		resets := []any{}
+		for _, at := range a.Resets {
+			ro := NewObject()
+			ro.Set("expires_at", at)
+			resets = append(resets, ro)
+		}
+		o.Set("resets", resets)
 	}
 	return o
 }
@@ -471,6 +483,7 @@ func accountModel(account *Object, now float64) accountView {
 	if c, ok := account.Get("_display_connect").(string); ok {
 		view.Connect = Clean(c)
 	}
+	view.Resets = asList(account.Get("_display_resets"))
 	if v, ok := signed.(bool); ok && !v {
 		if !account.Has("account") {
 			bad("'account'")

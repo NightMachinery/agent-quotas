@@ -162,6 +162,7 @@ func (d dial) png() []byte {
 			}
 		}
 	}
+	d.pngDots(img)
 	var b bytes.Buffer
 	_ = png.Encode(&b, img)
 	return b.Bytes()

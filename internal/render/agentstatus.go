@@ -322,6 +322,7 @@ func codexAccounts(report any, now float64) []*Object {
 			var titles []string
 			seen := map[string]bool{}
 			var expiries []float64
+			var resets []any // when each unused reset expires; nil when unknown
 			for _, g := range iterList(getOr(credits, "credits", []any{})) {
 				grant := needObject(g)
 				if s, _ := grant.Get("status").(string); s != "available" {
@@ -336,8 +337,18 @@ func codexAccounts(report any, now float64) []*Object {
 				}
 				if e, ok := asNumLoose(grant.Get("expiresAt")); ok {
 					expiries = append(expiries, e.F)
+					resets = append(resets, e)
+				} else {
+					resets = append(resets, nil)
 				}
 			}
+			// Codex may count grants it does not describe.
+			if n, ok := asNumLoose(credits.Get("availableCount")); ok {
+				for float64(len(resets)) < math.Min(n.F, maxDots) {
+					resets = append(resets, nil)
+				}
+			}
+			account.Set("_display_resets", resets)
 			details := titles
 			if len(expiries) > 0 {
 				first := expiries[0]

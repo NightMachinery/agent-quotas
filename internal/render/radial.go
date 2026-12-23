@@ -8,7 +8,8 @@ package render
 // passed: an arc ahead of its tick is spending faster than the window
 // allows. Under the dial: the account, then which window is fullest and
 // when it resets. Accounts of one workspace (a shared label, each with its
-// handle) sit together under the workspace's name.
+// handle) sit together under the workspace's name. Golden dots in the
+// dial's corners are the account's unused resets (dots.go).
 
 import (
 	"math"
@@ -100,13 +101,14 @@ type dial struct {
 	figure               string  // in the middle
 	level                int     // ANSI colour of the figure and outer arc
 	innerLevel           int
-	dim                  bool   // signed out: grey all over
-	label, handle        string // the workspace's name and this login's
-	foot                 string // "5h 18m": the fullest window and its reset
+	dim                  bool     // signed out: grey all over
+	label, handle        string   // the workspace's name and this login's
+	foot                 string   // "5h 18m": the fullest window and its reset
+	dots                 []string // unused resets: the days each has left
 }
 
 func dialOf(v accountView, now float64) dial {
-	d := dial{inner: -1, outerGone: -1, innerGone: -1, level: 32, innerLevel: 32}
+	d := dial{inner: -1, outerGone: -1, innerGone: -1, level: 32, innerLevel: 32, dots: dotsOf(v.Resets, now)}
 	d.label, d.handle = v.Name, ""
 	if v.Account != "" && strings.HasSuffix(v.Name, " ["+v.Account+"]") {
 		d.label, d.handle = strings.TrimSuffix(v.Name, " ["+v.Account+"]"), v.Account
@@ -289,6 +291,11 @@ func (d dial) draw(color bool) []string {
 			cur = code
 		}
 		for col := 0; col < dialCols; col++ {
+			if s := d.dotCell(row, col, color); s != "" {
+				set("")
+				b.WriteString(s)
+				continue
+			}
 			if row == dialRows/2 && col >= figAt && col < figAt+len(fig) {
 				set("\033[1;" + strconv.Itoa(d.level) + "m")
 				if d.dim {
@@ -405,7 +412,11 @@ func renderRadial(accounts []*Object, columns int, color bool, graphics string, 
 				dl = d.draw(color)
 			}
 			for r, l := range dl {
-				lines[r] += gap + strings.Repeat(" ", pad) + l + strings.Repeat(" ", tileWidth-2-dialCols-pad)
+				left, right := " ", " " // the cells beside the dial, where a text dot's other half goes
+				if graphics == GraphicsNone {
+					left, right = or2(d.dotCell(r, -1, color), left), or2(d.dotCell(r, dialCols, color), right)
+				}
+				lines[r] += gap + strings.Repeat(" ", pad-1) + left + l + right + strings.Repeat(" ", tileWidth-2-dialCols-pad-1)
 			}
 			name := d.label
 			if bundled(d) {

@@ -116,5 +116,10 @@ func TestGoldenAgentStatusJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compare(t, "agent-status.json", got)
+	// The old tool had no "resets": check them here, the rest against it.
+	resets := []byte(`, "resets": [{"expires_at": 1700345600}, {"expires_at": 1700432000}]`)
+	if bytes.Count(got, resets) != 1 {
+		t.Fatalf("the unused resets are missing: %s", got)
+	}
+	compare(t, "agent-status.json", bytes.Replace(got, resets, nil, 1))
 }

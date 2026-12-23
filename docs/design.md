@@ -619,7 +619,9 @@ command name only:
   as their dials and packed side by side into rows as wide as the terminal
   (`packShelves` in `agentstatus.go`); with `--rows` (or `$agent_status_rows`,
   `$LINES`) the blank lines between rows go when the report would not
-  otherwise leave a line for the next prompt. With no providers named it shows
+  otherwise leave a line for the next prompt. A golden dot in a dial's corner
+  is an unused reset, the figure in it the full days until it expires, up to
+  four, soonest first (`dots.go`). With no providers named it shows
   claude, codex, agy and opencode. The bars style ticks each bar
   at how much of its window has passed. An account is `{account,
   name, state, tier, source, email, error, login, windows, notes}`, plus
