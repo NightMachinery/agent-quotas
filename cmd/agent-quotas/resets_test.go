@@ -44,7 +44,11 @@ func TestResetsAPI(t *testing.T) {
 			}
 			return nil
 		},
-		refresh: func(context.Context, string) { refreshed++ }}
+		refresh: func(context.Context, string) { refreshed++ },
+		accounts: func(context.Context) []model.Snapshot {
+			return []model.Snapshot{{ID: "claude:default", Resets: store.For("claude:default")}, {ID: "codex:a",
+				Native: json.RawMessage(`{"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"RateLimitResetCredit_1","title":"Full reset","status":"available","expiresAt":4000000000}]}}`)}}
+		}}
 	srv := daemon.NewServer(nil)
 	a.handlers(srv)
 	do := func(method, path string, body any) (int, string) {
@@ -55,6 +59,11 @@ func TestResetsAPI(t *testing.T) {
 	}
 	use := func(account, reset string) (int, string) {
 		return do("POST", "/v1/resets/use", UseResetRequest{Account: account, Reset: reset, By: "test"})
+	}
+
+	// Every account's unused resets, whoever knows them.
+	if _, body := do("GET", "/v1/resets", nil); !strings.Contains(body, `"unused":[{"id":"RateLimitResetCredit_1"`) || !strings.Contains(body, `"account":"codex:a"`) {
+		t.Fatalf("unused: %s", body)
 	}
 
 	// Refused before anything is asked of Codex.

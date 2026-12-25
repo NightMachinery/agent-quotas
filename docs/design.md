@@ -964,7 +964,8 @@ lists them.
 - **Files** in the state directory: `resets.json` (entered ones) and
   `resets-used.jsonl` (every attempt to use one: account, id, who asked,
   outcome).
-- **Socket:** `GET /v1/resets` (entered), `POST /v1/resets` (`{account, title,
+- **Socket:** `GET /v1/resets` (`entered` ones, and `unused`: every
+  account's, reported or entered), `POST /v1/resets` (`{account, title,
   expires_at}`), `DELETE /v1/resets/{id}`, `POST /v1/resets/use` (`{account,
   reset, by}`, answered with `{used, outcome, message}`). An account's snapshot
   has the entered ones as `resets`.

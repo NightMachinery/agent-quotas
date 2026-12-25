@@ -47,8 +47,10 @@ type resetsAPI struct {
 	user    resetUser // nil when no Codex reader runs
 	resolve func(account string) error
 	refresh func(ctx context.Context, account string)
-	logPath string
-	log     *log.Logger
+	// accounts is every account's last reading.
+	accounts func(ctx context.Context) []model.Snapshot
+	logPath  string
+	log      *log.Logger
 
 	mu sync.Mutex // one use at a time
 	// keys remembers the attempt key of a use that got no answer, by reset
@@ -139,7 +141,8 @@ func resetError(w http.ResponseWriter, err error) {
 
 func (a *resetsAPI) handlers(srv *daemon.Server) {
 	srv.Handle("GET /v1/resets", func(w http.ResponseWriter, r *http.Request) {
-		daemon.WriteJSON(w, http.StatusOK, map[string]any{"schema_version": model.SchemaVersion, "entered": a.store.List()})
+		daemon.WriteJSON(w, http.StatusOK, map[string]any{"schema_version": model.SchemaVersion,
+			"entered": a.store.List(), "unused": unusedResets(a.accounts(r.Context()))})
 	})
 	srv.Handle("POST /v1/resets", func(w http.ResponseWriter, r *http.Request) {
 		var req resets.Entry
@@ -185,6 +188,17 @@ func (a *resetsAPI) handlers(srv *daemon.Server) {
 	})
 }
 
+// unusedResets are the accounts' unused resets, reported and entered.
+func unusedResets(accounts []model.Snapshot) []resets.Entry {
+	out := []resets.Entry{}
+	for _, s := range accounts {
+		for _, r := range append(codex.SavedResets(s.Native), s.Resets...) {
+			out = append(out, resets.Entry{Account: s.ID, SavedReset: r})
+		}
+	}
+	return out
+}
+
 // openResets opens the store of entered resets in the state directory.
 func openResets() (*resets.Store, error) {
 	return resets.Open(filepath.Join(config.StateDir(), "resets.json"))
@@ -200,7 +214,11 @@ func attachResets(store *resets.Store, user resetUser, d *daemon.Daemon, srv *da
 			}
 			return err
 		},
-		refresh: func(ctx context.Context, account string) { _, _ = d.Get(ctx, account, true) }}
+		refresh: func(ctx context.Context, account string) { _, _ = d.Get(ctx, account, true) },
+		accounts: func(ctx context.Context) []model.Snapshot {
+			all, _ := d.GetMany(ctx, d.IDs(), false)
+			return all
+		}}
 	a.handlers(srv)
 }
 
@@ -311,12 +329,7 @@ func listResets(ctx context.Context, asJSON bool, when func(*float64) string) in
 	if code != exitOK {
 		return code
 	}
-	out := []resets.Entry{}
-	for _, s := range doc.Accounts {
-		for _, r := range append(codex.SavedResets(s.Native), s.Resets...) {
-			out = append(out, resets.Entry{Account: s.ID, SavedReset: r})
-		}
-	}
+	out := unusedResets(doc.Accounts)
 	if asJSON {
 		return printJSON(out)
 	}
