@@ -15,6 +15,7 @@ import (
 	"github.com/NightMachinery/agent-quotas/internal/config"
 	"github.com/NightMachinery/agent-quotas/internal/daemon"
 	"github.com/NightMachinery/agent-quotas/internal/model"
+	"github.com/NightMachinery/agent-quotas/internal/openaiapi"
 	"github.com/NightMachinery/agent-quotas/internal/opencode"
 	"github.com/NightMachinery/agent-quotas/internal/procx"
 )
@@ -37,7 +38,20 @@ type SpendSeat struct {
 	// Login names a sign-in that would show the seat's own usage
 	// (opencode.LoginAlibabaCLI): the tile offers it.
 	Login string `json:"login,omitempty"`
+	// Balance says what the OpenAI seat's credit is counted from.
+	Balance *SpendBalance `json:"balance,omitempty"`
 }
+
+// SpendBalance is where a credit comes from: OpenAI itself (Exact), or the
+// balance the owner entered, less what was billed since.
+type SpendBalance struct {
+	Exact   bool    `json:"exact"`
+	Entered float64 `json:"entered,omitempty"`
+	At      float64 `json:"at,omitempty"`
+}
+
+// openAISeat names the OpenAI API's seat; it is not one of OpenCode's.
+const openAISeat = "openai-api"
 
 // SpendQuota is a seat's plan quota as its tile shows it.
 type SpendQuota struct {
@@ -217,7 +231,11 @@ func spendHandler(cfg *config.Config, d *daemon.Daemon) http.HandlerFunc {
 			return
 		}
 		now := time.Now()
-		ids, _ := d.Resolve([]string{model.OpenCode})
+		var ids []string
+		for _, p := range []string{model.OpenCode, model.OpenAI} {
+			got, _ := d.Resolve([]string{p})
+			ids = append(ids, got...)
+		}
 		snaps, _ := d.GetMany(r.Context(), ids, false)
 		mu.Lock()
 		e, ok := cache[days]
@@ -237,9 +255,37 @@ func spendHandler(cfg *config.Config, d *daemon.Daemon) http.HandlerFunc {
 	}
 }
 
+// openAISpendSeat is the OpenAI API's tile.
+func openAISpendSeat(s model.Snapshot) SpendSeat {
+	seat := SpendSeat{ID: s.ID, Name: openAISeat, Label: openaiapi.Label, Verdict: s.Verdict, Credit: s.Credit,
+		Credentials: []string{openaiapi.ConnectKey}}
+	var n openaiapi.Native
+	if json.Unmarshal(s.Native, &n) == nil {
+		seat.Notice = n.Notice
+		if n.Exact {
+			seat.Balance = &SpendBalance{Exact: true}
+		} else if n.Entered != nil {
+			seat.Balance = &SpendBalance{Entered: n.Entered.Amount, At: n.Entered.At}
+		}
+	}
+	switch {
+	case s.Error != nil:
+		seat.Notice = *s.Error
+	case !n.Exact && s.Verdict != model.SignedOut && s.FetchedAt != nil:
+		seat.Credentials = append(seat.Credentials, openaiapi.ConnectBalance)
+	}
+	return seat
+}
+
 func buildSpendSeats(snaps []model.Snapshot) []SpendSeat {
 	out := []SpendSeat{}
+	openAI := SpendSeat{ID: model.ID(model.OpenAI, openaiapi.AccountName), Name: openAISeat, Label: openaiapi.Label,
+		Verdict: model.Unknown, Credentials: []string{openaiapi.ConnectKey}}
 	for _, s := range snaps {
+		if s.Provider == model.OpenAI {
+			openAI = openAISpendSeat(s)
+			continue
+		}
 		if s.Provider != model.OpenCode {
 			continue
 		}
@@ -265,7 +311,7 @@ func buildSpendSeats(snaps []model.Snapshot) []SpendSeat {
 		}
 		out = append(out, seat)
 	}
-	return out
+	return append(out, openAI)
 }
 
 // ---- spend ----
@@ -288,7 +334,7 @@ func cmdSpend(ctx context.Context, args []string) int {
 			fmt.Fprintf(os.Stderr, "agent-quotas: config: %v\n", err)
 			return exitFail
 		}
-		d, err := directDocument(ctx, cfg, []string{model.OpenCode}, false)
+		d, err := directDocument(ctx, cfg, []string{model.OpenCode, model.OpenAI}, false)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "agent-quotas: %v\n", err)
 		}

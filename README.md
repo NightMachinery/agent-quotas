@@ -32,7 +32,7 @@ deus agent-quotas status claude:work   # deusvult=y: force a fresh read of that 
 `agent-quotas spend` sums what OpenCode's calls cost per day, provider and
 model (from OpenCode's own database; `--json` for the dashboard's plots).
 
-Two optional keys show more. The easy way is the agent-desk dashboard: its
+Three optional keys show more. The easy way is the agent-desk dashboard: its
 Spend page has a Connect button for each, which opens the page that creates
 the key, has agent-quotas check it with one read-only call, and stores it in
 the Keychain of the hub desk's machine, whichever desk you use (desks in
@@ -68,7 +68,19 @@ the secret, so it stays out of shell history and `ps`:
   blocked plan is probed with a one-token request now and then until its quota
   is back.
 
-Off macOS there is no Keychain: set `OPENROUTER_MANAGEMENT_KEY`, or
+- **OpenAI admin key** (an organization owner creates one at
+  platform.openai.com/settings/organization/admin-keys; narrow it to reading
+  usage where the page allows that): the seat `openai:api` shows the API
+  credit left and the spend today, this week and this month. OpenAI documents
+  no way to read the balance, so unless its billing endpoint accepts the key,
+  enter the balance once ("Enter the balance" on agent-desk's Spend page) and
+  again after a top-up; agent-quotas takes off what OpenAI bills from then on.
+
+  ```sh
+  security add-generic-password -U -s agent-quotas.openai-admin -a "$USER" -w
+  ```
+
+Off macOS there is no Keychain: set `OPENROUTER_MANAGEMENT_KEY`, `OPENAI_ADMIN_KEY`, or
 `ALIBABA_CLOUD_ACCESS_KEY_ID` and `ALIBABA_CLOUD_ACCESS_KEY_SECRET`, in the
 daemon's environment. Details: [docs/design.md](docs/design.md), "OpenCode
 seats".

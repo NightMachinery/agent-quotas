@@ -44,7 +44,7 @@ func serve(ctx context.Context, cfg *config.Config, socket string) error {
 	srv := daemon.NewServer(d)
 	attachResets(entered, resetter, d, srv, logger)
 	srv.Handle("GET /v1/spend", spendHandler(cfg, d))
-	credentialsHandlers(srv, credentialDefs(cfg), keychainStore(), refreshOpenCode(d))
+	credentialsHandlers(srv, credentialDefs(cfg), keychainStore(), refreshSeats(d))
 	engines, err := attachEngines(ctx, cfg, d, srv, logger)
 	if err != nil {
 		return err

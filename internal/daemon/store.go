@@ -224,8 +224,10 @@ func providerRank(p string) int {
 		return 2
 	case model.OpenCode:
 		return 3
+	case model.OpenAI:
+		return 4
 	}
-	return 4
+	return 5
 }
 
 func contains(xs []string, x string) bool {
@@ -304,6 +306,8 @@ func (d *Daemon) minInterval(provider string) time.Duration {
 		s = d.cfg.Agy.MinIntervalS
 	case model.OpenCode:
 		s = d.cfg.OpenCode.MinIntervalS
+	case model.OpenAI:
+		s = d.cfg.OpenAI.MinIntervalS
 	}
 	if s < 5 {
 		s = 5
@@ -445,6 +449,30 @@ func (d *Daemon) refresh(ctx context.Context, a *account, force bool) (model.Sna
 	}
 	d.persist()
 	return out, err
+}
+
+// Reread reads an account whose key or settings just changed. Unlike a forced
+// Get it never answers with a read begun before the call: it waits one out,
+// and sets aside the floor between forced reads. A back-off still holds.
+func (d *Daemon) Reread(ctx context.Context, id string) (model.Snapshot, error) {
+	d.mu.Lock()
+	a := d.accounts[id]
+	d.mu.Unlock()
+	if a == nil {
+		return model.Snapshot{}, fmt.Errorf("%w: %s", model.ErrUnknownAccount, id)
+	}
+	a.mu.Lock()
+	c := a.inflight
+	a.mu.Unlock()
+	if c != nil {
+		if _, err := waitCall(ctx, c); ctx.Err() != nil {
+			return model.Snapshot{}, err
+		}
+	}
+	a.mu.Lock()
+	a.lastResult = nil
+	a.mu.Unlock()
+	return d.refresh(ctx, a, true)
 }
 
 func waitCall(ctx context.Context, c *call) (model.Snapshot, error) {

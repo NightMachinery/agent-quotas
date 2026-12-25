@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -313,7 +314,7 @@ func providerEnvelope(cfg *config.Config, agent string, snaps []model.Snapshot, 
 		}
 	case model.Agy:
 		env.Report, env.CacheFiles, env.Exit = agyEnvelope(cfg, mine)
-	case model.OpenCode:
+	case model.OpenCode, model.OpenAI:
 		rows := natives(mine)
 		if len(rows) > 0 {
 			env.Report, _ = json.Marshal(rows)
@@ -324,6 +325,17 @@ func providerEnvelope(cfg *config.Config, agent string, snaps []model.Snapshot, 
 		env.Exit = 2
 	}
 	return env
+}
+
+// hasOpenAI reports whether the OpenAI API account is there and was read:
+// just after its key is connected there is nothing to draw yet.
+func hasOpenAI(ctx context.Context, cfg *config.Config, direct bool) bool {
+	if direct {
+		refs, err := openAIReader(cfg).Accounts(ctx)
+		return err == nil && len(refs) > 0
+	}
+	doc, err := newClient(5*time.Second).Accounts(ctx, []string{model.OpenAI}, false)
+	return err == nil && len(natives(doc.Accounts)) > 0
 }
 
 func cmdAgentStatus(ctx context.Context, args []string) int {
@@ -343,16 +355,21 @@ func cmdAgentStatus(ctx context.Context, args []string) int {
 		agents = strings.Fields(os.Getenv("agent_status_agents"))
 	}
 	if len(agents) == 0 {
-		agents = []string{model.Claude, model.Codex, model.Agy, model.OpenCode}
+		agents = []string{model.Claude, model.Codex, model.Agy, model.OpenCode, model.OpenAI}
 	}
 	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "agent-quotas: config: %v\n", err)
 		return exitFail
 	}
+	// OpenAI's account exists only once a key is connected; until its first
+	// reading its section is left out, named or not.
+	if slices.Contains(agents, model.OpenAI) && !hasOpenAI(ctx, cfg, *rf.direct) {
+		agents = slices.DeleteFunc(slices.Clone(agents), func(a string) bool { return a == model.OpenAI })
+	}
 	var selectors []string
 	for _, a := range agents {
-		if a == model.Claude || a == model.Codex || a == model.Agy || a == model.OpenCode {
+		if a == model.Claude || a == model.Codex || a == model.Agy || a == model.OpenCode || a == model.OpenAI {
 			selectors = append(selectors, a)
 		}
 	}

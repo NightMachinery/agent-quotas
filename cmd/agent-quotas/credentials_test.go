@@ -47,7 +47,7 @@ func credServer(t *testing.T, store creds.Store, check func(map[string]string) (
 	}
 	refreshed := 0
 	srv := daemon.NewServer(nil)
-	credentialsHandlers(srv, defs, store, func() { refreshed++ })
+	credentialsHandlers(srv, defs, store, func(context.Context, string) { refreshed++ })
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 	return ts, &refreshed
@@ -83,7 +83,7 @@ func TestCredentialsEndpoint(t *testing.T) {
 
 	status, out := call(t, "GET", ts.URL+"/v1/credentials", "")
 	list := out["credentials"].([]any)
-	if status != 200 || len(list) != 2 || list[0].(map[string]any)["present"] != false {
+	if status != 200 || len(list) != 4 || list[0].(map[string]any)["present"] != false {
 		t.Fatalf("list: %d %v", status, out)
 	}
 

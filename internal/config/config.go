@@ -161,6 +161,20 @@ type OpenCode struct {
 	Sqlite3      string `json:"sqlite3_binary,omitempty"`
 }
 
+// OpenAI configures the OpenAI API credit reader (openai:api). The account
+// exists while an admin key is stored.
+type OpenAI struct {
+	// AdminKeychain is the macOS Keychain service (a generic password)
+	// holding an OpenAI admin key. $OPENAI_ADMIN_KEY is read first. "" means
+	// "agent-quotas.openai-admin"; "-" reads no Keychain.
+	AdminKeychain string `json:"admin_keychain,omitempty"`
+	// BaseURL is the API's base; "" means https://api.openai.com/v1.
+	BaseURL string `json:"base_url,omitempty"`
+	// MinIntervalS is the least time between two reads.
+	MinIntervalS int `json:"min_interval_s,omitempty"`
+	TimeoutS     int `json:"timeout_s,omitempty"`
+}
+
 // DiscoverEnabled reports whether OpenCode's own files are searched.
 func (o OpenCode) DiscoverEnabled() bool { return o.Discover == nil || *o.Discover }
 
@@ -262,6 +276,7 @@ type Config struct {
 	// OpenCode seats: OpenRouter, Alibaba's Token Plan and any other
 	// provider OpenCode is configured with.
 	OpenCode OpenCode `json:"opencode"`
+	OpenAI   OpenAI   `json:"openai"`
 	Poll     Poll     `json:"poll"`
 	Paseo    Paseo    `json:"paseo"`
 	Native   Native   `json:"native"`
@@ -444,6 +459,15 @@ func (c *Config) applyDefaults() {
 	}
 	if c.OpenCode.Sqlite3 == "" {
 		c.OpenCode.Sqlite3 = "sqlite3"
+	}
+	if c.OpenAI.AdminKeychain == "" {
+		c.OpenAI.AdminKeychain = "agent-quotas.openai-admin"
+	}
+	if c.OpenAI.MinIntervalS == 0 {
+		c.OpenAI.MinIntervalS = 600
+	}
+	if c.OpenAI.TimeoutS == 0 {
+		c.OpenAI.TimeoutS = 20
 	}
 	if c.Poll.ForceFloorS == 0 {
 		c.Poll.ForceFloorS = 5

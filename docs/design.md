@@ -56,6 +56,7 @@ internal/config/         configuration file, defaults, paths
 internal/claude/         Claude usage reader (token lookup, fetch, windows, credit)
 internal/codex/          Codex reader (codex app-server JSON-RPC, rate-limit verdicts)
 internal/agy/            Antigravity reader (statusline cache, slow `agy -p /usage`)
+internal/openaiapi/      OpenAI API credit (organization costs, the entered balance)
 internal/opencode/       OpenCode seats (OpenRouter key/credits API, OpenCode's turns, spend)
 internal/alibaba/        Model Studio OpenAPI: V3 (ACS3-HMAC-SHA256) signing, Token Plan seat Credits
 internal/creds/          Keychain secrets (written through security -i on stdin) and env lookups
@@ -130,6 +131,7 @@ JSON, every key optional:
     "config_dir": "", "data_dir": "",
     "min_interval_s": 300, "lookback_days": 40, "sqlite3_binary": "sqlite3"
   },
+  "openai": {"admin_keychain": "agent-quotas.openai-admin", "base_url": "", "min_interval_s": 600},
   "poll": {"force_floor_s": 5, "backoff_max_s": 1800, "blocked_grace_s": 90, "saved_reset_s": 60},
   "paseo": {"homes": ["~/.paseo"], "registrations_dir": "", "send_behavior": "", "default_auto_continue": false,
             "transient_resumes": true},
@@ -183,7 +185,7 @@ Snapshot:
   "windows": [Window, ...],
   "credit": {"currency": "USD", "total": 40.0, "used": 30.0, "remaining": 10.0,
              "spent_today": 1.25, "spent_week": 3.5, "spent_month": 7.75},
-                                   // prepaid balance; OpenRouter only, else absent
+                                   // prepaid balance; OpenRouter and OpenAI only, else absent
   "notes": [{"severity": "info|warning|alarm", "text": "..."}],
   "saved_resets": 1,               // unused resets the provider reports; absent when none
   "resets": [{"id": "manual-1a2b3c4d", "title": "Full reset", "expires_at": 1789003600}], // entered by hand; absent when none
@@ -403,6 +405,32 @@ or `provider.chatgpt-workspace-limit`, or its response body says
 `insufficient_quota`. `provider.rate-limit` (a per-minute limit OpenCode
 retries itself), aborted turns and other errors are no evidence either way.
 
+## OpenAI API credit
+
+`openai:api` is the API account (platform.openai.com), not a ChatGPT plan. It
+exists while an admin key is found: `$OPENAI_ADMIN_KEY`, else the Keychain
+item `openai.admin_keychain`. Read every 10 minutes, with GET requests only.
+
+OpenAI documents no endpoint for the prepaid balance (checked 2026-12-25). Two
+readings, in order:
+
+1. **`GET /v1/dashboard/billing/credit_grants`**, the undocumented endpoint
+   behind the billing page. Reports differ on which keys it accepts, so it is
+   asked once per key and process; a refusal, or an answer of another shape,
+   moves on to 2. Source `openai-credit-grants`; at $0 the verdict is `blocked`.
+2. **The entered balance less the billed costs.** The owner enters the balance
+   once (`POST /v1/credentials/openai-balance`); it is kept in
+   `openai-balance.json` (0600) with its time and that UTC day's cost so far.
+   What is left is the amount less `GET /v1/organization/costs` (daily UTC
+   buckets) from that day on, plus that first cost. Source `openai-costs`. A
+   top-up or an expiry is not reported, so at $0 the verdict is `unknown`, with
+   a note to enter the new balance. Costs billed late for calls made before the
+   entry are taken off too, so the figure errs low.
+
+The seat routes no agent. `agent-status` draws it as a prepaid dial and leaves
+the section out, even when named, while no key is connected; `GET /v1/spend`
+always lists it (`openai-api`), so that the dashboard can offer the key.
+
 ## Polling and back-off
 
 One goroutine per account. The next poll is the earliest of:
@@ -559,6 +587,9 @@ Acting endpoints:
   `check_failed` (the provider's error, prefixed "Not saved:"), 501
   `no_keychain` (naming the environment variable to set instead).
 - `DELETE /v1/credentials/{name}` removes the Keychain items → `{ok, credential}`.
+  `openai-balance` is a setting behind the same three calls, so that a desk
+  hands it to its hub like a key: its field is `plain`, its status carries the
+  `value`, and it is kept in the state directory, not the Keychain.
 - `POST /v1/refresh` `{"ids": ["claude:work"]}`
 - `POST /v1/continue/check` `{"kind": "native", "scope": "claude-work"}` or
   `{"kind": "paseo", "path": "<registration file>"}` (empty: all): queue a check now

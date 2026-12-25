@@ -78,7 +78,7 @@ func TestSpendSeatQuotaAndCredentials(t *testing.T) {
 			Native: []byte(`{"credentials":["alibaba-accesskey"],"_seat_notice":"no Team seat"}`)},
 		{ID: "claude:work", Provider: model.Claude}}
 	seats := buildSpendSeats(snaps)
-	if len(seats) != 2 || seats[1].Notice != "no Team seat" || seats[1].Quota != nil || seats[0].Notice != "" {
+	if len(seats) != 3 || seats[1].Notice != "no Team seat" || seats[1].Quota != nil || seats[0].Notice != "" {
 		t.Fatalf("notice: %+v", seats)
 	}
 	seats = seats[:1]

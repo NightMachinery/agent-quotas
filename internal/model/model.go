@@ -24,6 +24,9 @@ const (
 	// OpenCode seats are OpenCode providers: opencode:openrouter,
 	// opencode:alibaba-model-studio, ...
 	OpenCode = "opencode"
+	// OpenAI is the API account (platform.openai.com), billed per call from
+	// prepaid credit: openai:api. ChatGPT accounts are Codex's.
+	OpenAI = "openai"
 )
 
 // Verdict values.
@@ -70,7 +73,7 @@ type Window struct {
 	CapturedAt *float64 `json:"captured_at,omitempty"`
 }
 
-// Credit is a prepaid balance (OpenRouter credits), in Currency.
+// Credit is a prepaid balance (OpenRouter's or OpenAI's), in Currency.
 type Credit struct {
 	Currency  string  `json:"currency"`
 	Total     float64 `json:"total"`

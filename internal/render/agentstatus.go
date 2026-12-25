@@ -21,7 +21,7 @@ type Envelope struct {
 }
 
 // Titles are the section titles per provider.
-var Titles = map[string]string{"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode"}
+var Titles = map[string]string{"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode", "openai": "OpenAI"}
 
 func baseAccount(name, tier, email, errValue any, source string) *Object {
 	a := NewObject()
