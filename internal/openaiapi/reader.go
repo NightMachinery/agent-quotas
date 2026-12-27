@@ -86,14 +86,18 @@ type Native struct {
 	Label         string        `json:"label"`
 	DisplayName   string        `json:"_display_name"`
 	DisplayCredit *model.Credit `json:"_display_credit,omitempty"`
-	Tier          *string       `json:"tier"`
-	Email         *string       `json:"email"`
-	Error         *string       `json:"error"`
-	Buckets       []struct{}    `json:"buckets"`
-	State         string        `json:"_display_state"`
-	Source        string        `json:"_display_source"`
-	Notes         [][2]string   `json:"_display_notes"`
-	Verdict       string        `json:"verdict"`
+	// DisplaySpend is the spend while no balance is known (no DisplayCredit).
+	DisplaySpend *model.Spend `json:"_display_spend,omitempty"`
+	// DisplayConnect names what would show more: the balance, to enter once.
+	DisplayConnect string      `json:"_display_connect,omitempty"`
+	Tier           *string     `json:"tier"`
+	Email          *string     `json:"email"`
+	Error          *string     `json:"error"`
+	Buckets        []struct{}  `json:"buckets"`
+	State          string      `json:"_display_state"`
+	Source         string      `json:"_display_source"`
+	Notes          [][2]string `json:"_display_notes"`
+	Verdict        string      `json:"verdict"`
 	// Entered is the balance typed in; nil when OpenAI gives the balance
 	// itself or none was entered.
 	Entered *Entered `json:"entered,omitempty"`
@@ -188,11 +192,16 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		if berr != nil {
 			n.Notice = "The saved balance is unreadable: enter it again."
 		}
+		n.DisplaySpend = &model.Spend{Currency: credit.Currency, SpentToday: credit.SpentToday,
+			SpentWeek: credit.SpentWeek, SpentMonth: credit.SpentMonth}
+		n.DisplayConnect = ConnectBalance
+	}
+	snap.Native = nativeRow(snap, n)
+	if n.DisplaySpend != nil { // the row says both by itself
 		snap.Notes = append(snap.Notes,
 			model.Note{Severity: model.Info, Text: fmt.Sprintf("Spent $%.2f this month (UTC)", *credit.SpentMonth)},
 			model.Note{Severity: model.Warning, Text: "Balance unknown: enter it once on agent-desk's Spend page"})
 	}
-	snap.Native = nativeRow(snap, n)
 	return snap, nil
 }
 

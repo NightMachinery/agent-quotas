@@ -427,6 +427,11 @@ readings, in order:
    a note to enter the new balance. Costs billed late for calls made before the
    entry are taken off too, so the figure errs low.
 
+Until a balance is known there is no `credit`; `native._display_spend`, and
+`spend` in `GET /v1/spend` and `agent-status --json`, give the spend alone
+(`currency`, `spent_today`, `spent_week`, `spent_month`), and the dial shows the
+month's.
+
 The seat routes no agent. `agent-status` draws it as a prepaid dial and leaves
 the section out, even when named, while no key is connected; `GET /v1/spend`
 always lists it (`openai-api`), so that the dashboard can offer the key.

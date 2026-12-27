@@ -103,3 +103,27 @@ func TestOpenAISeat(t *testing.T) {
 		}
 	}
 }
+
+// Without a balance, the seat, the tile and both styles of agent-status still
+// say what the month cost.
+func TestOpenAISpendWithoutBalance(t *testing.T) {
+	at := 1000.0
+	s := model.Snapshot{ID: "openai:api", Provider: model.OpenAI, Name: "api", Label: "OpenAI API", Verdict: model.Unknown, FetchedAt: &at,
+		Native: json.RawMessage(`{"account":"api","label":"OpenAI API","_display_name":"OpenAI API","buckets":[],"_display_state":"unknown",
+		 "_display_source":"OpenAI's costs","_display_notes":[],"_display_connect":"openai-balance",
+		 "_display_spend":{"currency":"USD","spent_today":0.5,"spent_week":1,"spent_month":3.1}}`)}
+	seats := buildSpendSeats([]model.Snapshot{s})
+	if len(seats) != 1 || seats[0].Credit != nil || seats[0].Spend == nil || *seats[0].Spend.SpentMonth != 3.1 {
+		t.Fatalf("the tile: %+v", seats)
+	}
+	env := providerEnvelope(&config.Config{}, model.OpenAI, []model.Snapshot{s}, true, time.Now())
+	for style, want := range map[string]string{"radial": "mo $3.10", "bars": "spent $0.50 today, $1.00 this week, $3.10 this month (UTC)"} {
+		var b strings.Builder
+		if err := render.RenderAgentStatus(&b, []render.Envelope{env}, render.Options{Columns: 100, Now: time.Now(), Style: style}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("%s lacks %q:\n%s", style, want, b.String())
+		}
+	}
+}

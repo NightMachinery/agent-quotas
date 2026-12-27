@@ -133,6 +133,9 @@ func TestEnteredBalanceCountsDown(t *testing.T) {
 	if err := json.Unmarshal(s.Native, &n); err != nil {
 		t.Fatal(err)
 	}
+	if n.DisplaySpend == nil || !near(*n.DisplaySpend.SpentMonth, 12) || n.DisplayCredit != nil || n.DisplayConnect != ConnectBalance {
+		t.Errorf("no spend while the balance is unknown: %+v", n)
+	}
 	if s.Credit != nil || s.Verdict != model.Unknown || n.Notice != NeedBalance {
 		t.Fatalf("no balance entered: %+v, notice %q", s, n.Notice)
 	}

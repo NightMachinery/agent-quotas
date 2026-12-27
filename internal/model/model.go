@@ -85,6 +85,15 @@ type Credit struct {
 	SpentMonth *float64 `json:"spent_month,omitempty"`
 }
 
+// Spend is what a prepaid account cost while its balance is unknown: the
+// spend fields of Credit alone.
+type Spend struct {
+	Currency   string   `json:"currency"`
+	SpentToday *float64 `json:"spent_today,omitempty"`
+	SpentWeek  *float64 `json:"spent_week,omitempty"`
+	SpentMonth *float64 `json:"spent_month,omitempty"`
+}
+
 // PollInfo is the poller's bookkeeping for one account.
 type PollInfo struct {
 	LastAttemptAt       *float64 `json:"last_attempt_at"`

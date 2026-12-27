@@ -27,6 +27,8 @@ type SpendSeat struct {
 	Label   string        `json:"label"`
 	Verdict string        `json:"verdict"`
 	Credit  *model.Credit `json:"credit,omitempty"`
+	// Spend is what the account cost while its balance is unknown.
+	Spend *model.Spend `json:"spend,omitempty"`
 	// Quota is a plan's fullest quota window (an Alibaba Token Plan's).
 	Quota *SpendQuota `json:"quota,omitempty"`
 	// Credentials names the optional keys that show more of this seat
@@ -261,7 +263,7 @@ func openAISpendSeat(s model.Snapshot) SpendSeat {
 		Credentials: []string{openaiapi.ConnectKey}}
 	var n openaiapi.Native
 	if json.Unmarshal(s.Native, &n) == nil {
-		seat.Notice = n.Notice
+		seat.Notice, seat.Spend = n.Notice, n.DisplaySpend
 		if n.Exact {
 			seat.Balance = &SpendBalance{Exact: true}
 		} else if n.Entered != nil {
@@ -394,6 +396,8 @@ func writeSpend(doc SpendDocument) {
 	for _, s := range doc.Seats {
 		if s.Credit != nil {
 			fmt.Printf("%s: credit left $%.2f\n", s.Label, s.Credit.Remaining)
+		} else if s.Spend != nil && s.Spend.SpentMonth != nil {
+			fmt.Printf("%s: $%.2f spent this month (UTC); balance unknown\n", s.Label, *s.Spend.SpentMonth)
 		}
 	}
 }

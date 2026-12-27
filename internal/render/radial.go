@@ -168,16 +168,7 @@ func dialOf(v accountView, now float64) dial {
 		// credit spent, the figure the dollars left.
 		if r, ok := asNumLoose(v.Credit.Get("remaining")); ok {
 			left := r.F
-			switch {
-			case left < 0:
-				d.figure = "$0"
-			case left < 99.5:
-				d.figure = "$" + strconv.Itoa(int(math.Round(left)))
-			case left < 999.5:
-				d.figure = strconv.Itoa(int(math.Round(left)))
-			default:
-				d.figure = "1k+"
-			}
+			d.figure = dialDollars(left)
 			d.foot = "$" + strconv.FormatFloat(left, 'f', 2, 64) + " left"
 			d.inner, d.outerGone = -1, -1
 			d.outer, d.level = 0, 32
@@ -191,6 +182,13 @@ func dialOf(v accountView, now float64) dial {
 					d.level = 33
 				}
 			}
+		}
+	}
+	if v.Spend != nil {
+		// The balance is unknown: what the month cost, and no ring to fill.
+		if m, ok := asNumLoose(v.Spend.Get("spent_month")); ok {
+			d.figure = dialDollars(m.F)
+			d.foot = "mo " + dollars(m.F)
 		}
 	}
 	signedOut := v.State == "not signed in"
@@ -207,6 +205,19 @@ func dialOf(v accountView, now float64) dial {
 		d.figure = "–"
 	}
 	return d
+}
+
+// dialDollars is an amount in the four characters a dial has room for.
+func dialDollars(v float64) string {
+	switch {
+	case v < 0:
+		return "$0"
+	case v < 99.5:
+		return "$" + strconv.Itoa(int(math.Round(v)))
+	case v < 999.5:
+		return strconv.Itoa(int(math.Round(v)))
+	}
+	return "1k+"
 }
 
 // cellKind orders what a Braille cell holds; the highest decides its colour.

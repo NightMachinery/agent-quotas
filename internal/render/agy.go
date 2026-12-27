@@ -263,6 +263,9 @@ type accountView struct {
 	// Credit is a prepaid balance (an OpenRouter seat's), from the row's
 	// _display_credit; nil for accounts without one.
 	Credit *Object
+	// Spend is what a prepaid account cost while its balance is unknown
+	// (from _display_spend); nil otherwise.
+	Spend *Object
 	// Connect names a credential the desk's Connect dialog can add to show
 	// more of this account (from _display_connect); "" for none.
 	Connect string
@@ -301,6 +304,9 @@ func (a accountView) object() *Object {
 	o.Set("notes", notes)
 	if a.Credit != nil {
 		o.Set("credit", a.Credit)
+	}
+	if a.Spend != nil {
+		o.Set("spend", a.Spend)
 	}
 	if a.Connect != "" {
 		o.Set("connect", a.Connect)
@@ -473,6 +479,8 @@ func accountModel(account *Object, now float64) accountView {
 	}
 	if c := asObject(account.Get("_display_credit")); c != nil {
 		view.Credit = c
+	} else if c := asObject(account.Get("_display_spend")); c != nil {
+		view.Spend = c
 	}
 	if c, ok := account.Get("_display_connect").(string); ok {
 		view.Connect = Clean(c)
@@ -682,6 +690,8 @@ func renderAccounts(accounts []*Object, columns int, color bool, absolute string
 		}
 		if c := p.view.Credit; c != nil {
 			out = append(out, "  "+Clip(creditLine(c), columns-2))
+		} else if s := p.view.Spend; s != nil {
+			out = append(out, "  "+Clip(spentLine(s), columns-2))
 		}
 		for _, n := range p.view.Notes {
 			code := 2
@@ -754,23 +764,29 @@ func safeRender(f func() string) (out string, err error) {
 // · spent $2.75 today, $9.40 this week, $21.30 this month (UTC)". The total
 // ever bought is left out: it says nothing about what is left.
 func creditLine(c *Object) string {
-	num := func(k string) (float64, bool) {
-		n, ok := asNumLoose(c.Get(k))
-		return n.F, ok
-	}
-	money := func(f float64) string { return "$" + strconv.FormatFloat(f, 'f', 2, 64) }
 	line := "credit left"
-	if r, ok := num("remaining"); ok {
-		line += " " + money(r)
+	if n, ok := asNumLoose(c.Get("remaining")); ok {
+		line += " " + dollars(n.F)
 	}
-	var spent []string
-	for _, p := range [][2]string{{"spent_today", "today"}, {"spent_week", "this week"}, {"spent_month", "this month"}} {
-		if v, ok := num(p[0]); ok {
-			spent = append(spent, money(v)+" "+p[1])
-		}
-	}
-	if len(spent) > 0 {
-		line += " · spent " + strings.Join(spent, ", ") + " (UTC)"
+	if spent := spentLine(c); spent != "" {
+		line += " · " + spent
 	}
 	return line
+}
+
+func dollars(f float64) string { return "$" + strconv.FormatFloat(f, 'f', 2, 64) }
+
+// spentLine is "spent $2.75 today, $9.40 this week, $21.30 this month
+// (UTC)", or "" without figures.
+func spentLine(c *Object) string {
+	var spent []string
+	for _, p := range [][2]string{{"spent_today", "today"}, {"spent_week", "this week"}, {"spent_month", "this month"}} {
+		if n, ok := asNumLoose(c.Get(p[0])); ok {
+			spent = append(spent, dollars(n.F)+" "+p[1])
+		}
+	}
+	if len(spent) == 0 {
+		return ""
+	}
+	return "spent " + strings.Join(spent, ", ") + " (UTC)"
 }
