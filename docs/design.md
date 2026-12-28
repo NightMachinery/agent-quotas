@@ -989,10 +989,11 @@ lists them.
   lists that id as available. The attempt's idempotency key is kept while its
   outcome is unknown, so a retry repeats the attempt. The account is read again
   afterwards, which lets rotation and auto-continue act on it.
-- **Claude** shows resets only on claude.ai (Settings, Usage). The usage
-  endpoint does not mention them, Claude Code cannot use them, and there is no
-  documented call. Reaching the private one would mean holding a claude.ai
-  session, which opens the whole account, so it is not done. The owner enters
+- **Claude** shows and spends resets on claude.ai (Settings, Usage) and in
+  Claude Code (`/limit-reset`). The usage endpoint lists them only to
+  Anthropic's own apps: asked with `?cedar_ember=1`, it answers this program
+  `eligible: false`, reason `surface`. There is no documented call, and this
+  program does not pass itself off as Claude Code to get one. The owner enters
   one with `resets add claude:default --expires TIME`. It goes when it
   expires, on `resets remove ID`, or when a reading shows it was used: the
   weekly window empties while its reset time stays (`resets.Used`; a reset
