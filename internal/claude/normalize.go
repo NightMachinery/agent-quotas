@@ -58,6 +58,13 @@ func (r *Reader) normalize(name string, tok *tokenInfo, res *fetchResult, warnin
 	if res.fetchedAt > 0 {
 		s.FetchedAt = model.F(res.fetchedAt)
 	}
+	if res.source == "api" {
+		s.Resets, s.ResetsListed = limitResets(res.payload, now, r.Location)
+		if s.ResetsWhyNot = whyNoResets(res.payload); callerRefused[s.ResetsWhyNot] {
+			s.Notes = append(s.Notes, model.Note{Severity: model.Info,
+				Text: "Claude no longer tells agent-quotas about limit resets (" + s.ResetsWhyNot + "): look on claude.ai"})
+		}
+	}
 	if res.source != "api" {
 		s.Stale = true
 		if res.staleReason != nil {

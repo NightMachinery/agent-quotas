@@ -57,14 +57,15 @@ func (r *Reader) fetch(ctx context.Context, token string) (*value, error) {
 		ctx, cancel = context.WithTimeout(ctx, r.timeout)
 		defer cancel()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.URL, nil)
+	at := r.URL
+	if r.cfg.Claude.LimitResets {
+		at += resetQuery
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("anthropic-beta", oauthBeta)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", r.cfg.Claude.UserAgent)
+	r.identify(req, token)
 	resp, err := r.hc.Do(req)
 	if err != nil {
 		return nil, &model.UpstreamError{Err: fmt.Errorf("usage endpoint unreachable: %v", stripURLError(err))}
@@ -103,6 +104,14 @@ func (r *Reader) fetch(ctx context.Context, token string) (*value, error) {
 		return nil, fmt.Errorf("usage endpoint returned non-object JSON: %s", clip200(body))
 	}
 	return v, nil
+}
+
+// identify sets a request's login and what it says of the caller.
+func (r *Reader) identify(req *http.Request, token string) {
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("anthropic-beta", oauthBeta)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", r.userAgent())
 }
 
 // stripURLError drops the *url.Error wrapper, whose text repeats the URL.

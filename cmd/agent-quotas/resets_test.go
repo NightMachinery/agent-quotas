@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NightMachinery/agent-quotas/internal/claude"
 	"github.com/NightMachinery/agent-quotas/internal/codex"
 	"github.com/NightMachinery/agent-quotas/internal/daemon"
 	"github.com/NightMachinery/agent-quotas/internal/model"
@@ -34,9 +35,9 @@ func (f *fakeUser) UseReset(_ context.Context, ref model.AccountRef, id, key str
 func TestResetsAPI(t *testing.T) {
 	dir := t.TempDir()
 	store, _ := resets.Open(filepath.Join(dir, "resets.json"))
-	user := &fakeUser{}
+	user, claudeUser := &fakeUser{}, &fakeUser{outcome: claude.ResetNotLimited}
 	refreshed := 0
-	a := &resetsAPI{store: store, user: user, keys: map[string]string{}, logPath: filepath.Join(dir, "used.jsonl"),
+	a := &resetsAPI{store: store, users: map[string]resetUser{"codex": user, "claude": claudeUser}, keys: map[string]string{}, logPath: filepath.Join(dir, "used.jsonl"),
 		log: log.New(io.Discard, "", 0),
 		resolve: func(id string) error {
 			if id != "codex:a" && id != "claude:default" {
@@ -67,14 +68,19 @@ func TestResetsAPI(t *testing.T) {
 	}
 
 	// Refused before anything is asked of Codex.
-	for _, bad := range [][3]string{{"claude:default", "x", "only Codex"}, {"codex:a", "", "which reset"}, {"codex:b", "x", "unknown"}} {
+	for _, bad := range [][3]string{{"agy:m", "x", "only Codex and Claude"}, {"claude:default", "manual-1", "entered by hand"}, {"codex:a", "", "which reset"}, {"codex:b", "x", "unknown"}} {
 		if code, body := use(bad[0], bad[1]); code < 400 || !strings.Contains(body, bad[2]) {
 			t.Errorf("%v: %d %s", bad, code, body)
 		}
 	}
-	if len(user.keys) != 0 {
-		t.Fatal("a refused request reached Codex")
+	if len(user.keys)+len(claudeUser.keys) != 0 {
+		t.Fatal("a refused request reached a provider")
 	}
+	if code, body := use("claude:default", "holiday"); code != 200 || !strings.Contains(body, `"used":false`) || !strings.Contains(body, "only once the account is at a limit") || len(claudeUser.keys) != 1 {
+		t.Fatalf("%d %s", code, body)
+	}
+	refreshed = 0
+	os.Remove(a.logPath)
 
 	// An attempt without an answer keeps its key for the retry; a finished
 	// one does not.

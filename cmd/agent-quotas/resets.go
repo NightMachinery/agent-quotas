@@ -1,7 +1,7 @@
 package main
 
 // Unused limit resets: listing them, entering by hand those a provider does
-// not report (Claude's), and using a Codex one. See docs/design.md, "Unused
+// not report, and using one. See docs/design.md, "Unused
 // resets".
 
 import (
@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/NightMachinery/agent-quotas/internal/claude"
 	"github.com/NightMachinery/agent-quotas/internal/codex"
 	"github.com/NightMachinery/agent-quotas/internal/config"
 	"github.com/NightMachinery/agent-quotas/internal/daemon"
@@ -37,14 +38,14 @@ func (e enteredResets) Seen(prev, cur model.Snapshot) {
 	}
 }
 
-// resetUser spends a saved reset: *codex.Reader.
+// resetUser spends a saved reset: *codex.Reader and *claude.Reader.
 type resetUser interface {
 	UseReset(ctx context.Context, ref model.AccountRef, creditID, key string) (string, error)
 }
 
 type resetsAPI struct {
 	store   *resets.Store
-	user    resetUser // nil when no Codex reader runs
+	users   map[string]resetUser // by provider
 	resolve func(account string) error
 	refresh func(ctx context.Context, account string)
 	// accounts is every account's last reading.
@@ -77,6 +78,11 @@ var resetMessages = map[string]UseResetAnswer{
 	codex.ResetRedeemed: {Used: true, Message: "The reset had already gone through: the limits are back."},
 	codex.ResetNothing:  {Message: "Nothing to reset right now, so the reset was kept."},
 	codex.ResetNoCredit: {Message: "Codex says this account has no reset left."},
+
+	claude.ResetAlready:    {Used: true, Message: "The reset had already gone through: the limits are back."},
+	claude.ResetNotLimited: {Message: "This reset works only once the account is at a limit, so it was kept."},
+	claude.ResetCooldown:   {Message: "Claude allows no other reset so soon after the last one, so it was kept."},
+	claude.ResetIneligible: {Message: "Claude does not let this account use the reset now, so it was kept."},
 }
 
 func newAttemptKey() string {
@@ -87,14 +93,16 @@ func newAttemptKey() string {
 }
 
 func (a *resetsAPI) use(ctx context.Context, req UseResetRequest) (UseResetAnswer, error) {
-	if !strings.HasPrefix(req.Account, model.Codex+":") {
-		return UseResetAnswer{}, fmt.Errorf("%w: only Codex resets can be used from here", daemon.ErrBadRequest)
-	}
+	provider, _, _ := strings.Cut(req.Account, ":")
 	if req.Reset == "" {
 		return UseResetAnswer{}, fmt.Errorf("%w: which reset?", daemon.ErrBadRequest)
 	}
-	if a.user == nil {
-		return UseResetAnswer{}, errors.New("no Codex reader")
+	if strings.HasPrefix(req.Reset, resets.EnteredPrefix) {
+		return UseResetAnswer{}, fmt.Errorf("%w: that reset was entered by hand, so it can only be used where the provider shows it", daemon.ErrBadRequest)
+	}
+	user := a.users[provider]
+	if user == nil {
+		return UseResetAnswer{}, fmt.Errorf("%w: only Codex and Claude resets can be used from here", daemon.ErrBadRequest)
 	}
 	if err := a.resolve(req.Account); err != nil {
 		return UseResetAnswer{}, err
@@ -107,7 +115,7 @@ func (a *resetsAPI) use(ctx context.Context, req UseResetRequest) (UseResetAnswe
 	}
 	// The request must run to its end even if whoever asked went away.
 	ctx = context.WithoutCancel(ctx)
-	outcome, err := a.user.UseReset(ctx, model.AccountRef{ID: req.Account, Provider: model.Codex}, req.Reset, key)
+	outcome, err := user.UseReset(ctx, model.AccountRef{ID: req.Account, Provider: provider}, req.Reset, key)
 	u := resets.Use{At: model.Unix(time.Now()), Account: req.Account, Reset: req.Reset, By: req.By, Outcome: outcome}
 	if err != nil {
 		u.Error = err.Error()
@@ -130,7 +138,7 @@ func (a *resetsAPI) use(ctx context.Context, req UseResetRequest) (UseResetAnswe
 
 func resetError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, resets.ErrNotFound), errors.Is(err, codex.ErrResetUnavailable):
+	case errors.Is(err, resets.ErrNotFound), errors.Is(err, model.ErrResetUnavailable):
 		daemon.WriteJSON(w, http.StatusNotFound, daemon.ErrorBody{Error: err.Error(), Code: "no_such_reset"})
 	case errors.Is(err, model.ErrUnknownAccount), errors.Is(err, daemon.ErrBadRequest):
 		daemon.WriteError(w, err)
@@ -204,8 +212,8 @@ func openResets() (*resets.Store, error) {
 	return resets.Open(filepath.Join(config.StateDir(), "resets.json"))
 }
 
-func attachResets(store *resets.Store, user resetUser, d *daemon.Daemon, srv *daemon.Server, logger *log.Logger) {
-	a := &resetsAPI{store: store, user: user, log: logger, keys: map[string]string{},
+func attachResets(store *resets.Store, users map[string]resetUser, d *daemon.Daemon, srv *daemon.Server, logger *log.Logger) {
+	a := &resetsAPI{store: store, users: users, log: logger, keys: map[string]string{},
 		logPath: filepath.Join(config.StateDir(), "resets-used.jsonl"),
 		resolve: func(account string) error {
 			ids, err := d.Resolve([]string{account})
@@ -229,11 +237,12 @@ const resetsUsage = `usage: agent-quotas resets [--json]
        agent-quotas resets remove ID
        agent-quotas resets use ACCOUNT RESET_ID --yes [--by WHO] [--json]
 
-Unused limit resets. Codex reports its own; Claude shows them only on its
-Settings page, so enter one with add (TIME is RFC 3339, or "2006-01-02 15:04"
-local time) to see it in agent-status. It goes away when it expires, or when a
-reading shows it was used. use spends a Codex reset, which cannot be undone:
-it is for the owner, and refuses to run inside a coding agent's session.`
+Unused limit resets. Codex reports its own, and so does Claude with
+claude.limit_resets on in the configuration. Without it, enter Claude's with
+add (TIME is RFC 3339, or "2006-01-02 15:04" local time) to see them in
+agent-status: one goes away when it expires, or when a reading shows it was
+used. use spends a reported reset, which cannot be undone: it is for the
+owner, and refuses to run inside a coding agent's session.`
 
 func resetsUsageErr() int {
 	fmt.Fprintln(os.Stderr, resetsUsage)

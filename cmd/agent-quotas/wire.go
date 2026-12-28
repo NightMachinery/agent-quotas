@@ -22,10 +22,10 @@ func serve(ctx context.Context, cfg *config.Config, socket string) error {
 	}
 	logger := log.New(os.Stderr, "agent-quotas: ", log.LstdFlags)
 	readers := buildReaders(cfg)
-	var resetter resetUser
+	users := map[string]resetUser{}
 	for _, r := range readers {
-		if c, ok := r.(*codex.Reader); ok {
-			resetter = c
+		if u, ok := r.(resetUser); ok {
+			users[r.Provider()] = u
 		}
 		if a, ok := r.(*agy.Reader); ok {
 			a.StaleRefresh = true // idle accounts' readings are re-read hourly
@@ -42,7 +42,7 @@ func serve(ctx context.Context, cfg *config.Config, socket string) error {
 	}
 	d := daemon.New(cfg, readers, daemon.Options{Logger: logger, Entered: enteredResets{entered, logger}})
 	srv := daemon.NewServer(d)
-	attachResets(entered, resetter, d, srv, logger)
+	attachResets(entered, users, d, srv, logger)
 	srv.Handle("GET /v1/spend", spendHandler(cfg, d))
 	credentialsHandlers(srv, credentialDefs(cfg), keychainStore(), refreshSeats(d))
 	engines, err := attachEngines(ctx, cfg, d, srv, logger)

@@ -1,7 +1,7 @@
 // Package resets keeps the unused limit resets the owner entered by hand,
-// for providers whose usage data does not list them (Claude's "Limit resets"
-// are shown only on its own Settings page), and the log of resets used
-// through agent-quotas (Codex's, which its app-server can spend).
+// for providers whose usage data does not list them (Claude's, unless
+// claude.limit_resets is on), and the log of resets used through
+// agent-quotas.
 package resets
 
 import (
@@ -21,6 +21,9 @@ import (
 
 // ErrNotFound: no entered reset with that id.
 var ErrNotFound = errors.New("no such reset")
+
+// EnteredPrefix starts the id of a reset entered by hand.
+const EnteredPrefix = "manual-"
 
 // Entry is one reset entered by hand.
 type Entry struct {
@@ -84,7 +87,7 @@ func (s *Store) Add(account, title string, expiresAt float64) (Entry, error) {
 		return Entry{}, err
 	}
 	e := Entry{Account: account, AddedAt: s.now(),
-		SavedReset: model.SavedReset{ID: "manual-" + hex.EncodeToString(b), Title: title, ExpiresAt: &expiresAt}}
+		SavedReset: model.SavedReset{ID: EnteredPrefix + hex.EncodeToString(b), Title: title, ExpiresAt: &expiresAt}}
 	s.list = append(s.list, e)
 	return e, s.saveLocked()
 }

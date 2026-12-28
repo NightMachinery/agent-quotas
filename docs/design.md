@@ -97,6 +97,7 @@ JSON, every key optional:
       {"name": "work", "config_dir": "~/.claude-work"}
     ],
     "user_agent": "claude-code/2.1.220",
+    "limit_resets": false,
     "token_dir": "~/.keys",
     "min_interval_s": 300
   },
@@ -990,11 +991,23 @@ lists them.
   outcome is unknown, so a retry repeats the attempt. The account is read again
   afterwards, which lets rotation and auto-continue act on it.
 - **Claude** shows and spends resets on claude.ai (Settings, Usage) and in
-  Claude Code (`/limit-reset`). The usage endpoint lists them only to
-  Anthropic's own apps: asked with `?cedar_ember=1`, it answers this program
-  `eligible: false`, reason `surface`. There is no documented call, and this
-  program does not pass itself off as Claude Code to get one. The owner enters
-  one with `resets add claude:default --expires TIME`. It goes when it
+  Claude Code (`/limit-reset`). There is no documented call, and Anthropic
+  answers the ones Claude Code uses only to Claude Code: any other caller reads
+  `eligible: false`, reason `surface`. So `claude.limit_resets` is **off** by
+  default. Turning it on is the owner's choice, because the reader then names
+  itself Claude Code (`claude-cli/<the version in ~/.local/bin/claude>`), which
+  can stop working and which Anthropic may object to. With it on:
+  - the usage endpoint is asked with `?cedar_ember=1`, in the same request as
+    ever, and the account's `resets` are what it lists (`resets_listed`);
+  - `claude.Reader.UseReset` reads the list again, and only if the reset is
+    still there asks `GET /api/oauth/profile` for the organization and then
+    `POST /api/organizations/<org>/reset_rate_limits` with the program, the
+    reset's id and the attempt key as `request_id`. An answer it does not know,
+    an error after sending, or `unavailable` counts as "may or may not have been
+    used", and the retry repeats the same attempt.
+
+  With it off, or while the endpoint lists nothing for the account, the owner
+  enters one with `resets add claude:default --expires TIME`. It goes when it
   expires, on `resets remove ID`, or when a reading shows it was used: the
   weekly window empties while its reset time stays (`resets.Used`; a reset
   leaves the weekly day and time alone).

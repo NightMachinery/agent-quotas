@@ -24,12 +24,11 @@ const (
 	consumeRequest = "account/rateLimitResetCredit/consume"
 )
 
-// ErrResetUnavailable: the account does not list that reset as available.
-var ErrResetUnavailable = errors.New("this account has no unused reset with that id")
-
-// ErrResetUnknown: the request was sent and no answer came, so the reset may
-// or may not have been used.
-var ErrResetUnknown = errors.New("no answer from Codex: the reset may or may not have been used")
+// The errors every provider's UseReset shares.
+var (
+	ErrResetUnavailable = model.ErrResetUnavailable
+	ErrResetUnknown     = model.ErrResetUnknown
+)
 
 // UseReset spends the reset creditID of ref's account. key names this
 // attempt: a retry with the same key cannot spend a second reset.

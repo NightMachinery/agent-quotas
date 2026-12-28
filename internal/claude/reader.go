@@ -32,8 +32,8 @@ type Reader struct {
 	run procx.Runner
 	hc  *http.Client
 
-	// URL is the usage endpoint.
-	URL string
+	// URL is the usage endpoint; API is where the other calls go.
+	URL, API string
 	// Now is the clock used when ReadOptions.Now is unset.
 	Now func() time.Time
 	// Getenv looks up an environment variable.
@@ -69,6 +69,7 @@ func NewReader(cfg *config.Config, run procx.Runner, hc *http.Client) *Reader {
 		run:      run,
 		hc:       hc,
 		URL:      UsageURL,
+		API:      apiURL,
 		Now:      time.Now,
 		Getenv:   os.LookupEnv,
 		Home:     config.Home(),
@@ -176,6 +177,11 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 	if !ok {
 		return model.Snapshot{}, fmt.Errorf("%w: %s", model.ErrUnknownAccount, ref.ID)
 	}
+	return r.forRead(opts).read(ctx, prof)
+}
+
+// forRead is the reader set up for one read.
+func (r *Reader) forRead(opts model.ReadOptions) *Reader {
 	rr := *r
 	rr.home = r.Home
 	rr.goos = r.GOOS
@@ -184,7 +190,7 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 	if opts.Now != nil {
 		rr.clockFn = opts.Now
 	}
-	return rr.read(ctx, prof)
+	return &rr
 }
 
 func (r *Reader) read(ctx context.Context, prof config.ClaudeProfile) (model.Snapshot, error) {

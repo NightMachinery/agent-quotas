@@ -30,6 +30,10 @@ type Claude struct {
 	MinIntervalS     int             `json:"min_interval_s,omitempty"`
 	TimeoutS         int             `json:"timeout_s,omitempty"`
 	KeychainTimeoutS int             `json:"keychain_timeout_s,omitempty"`
+	// LimitResets lists and uses the accounts' one-time limit resets through
+	// undocumented calls that Anthropic answers only to Claude Code: with it
+	// on, the reader names itself Claude Code.
+	LimitResets bool `json:"limit_resets,omitempty"`
 }
 
 // CodexHome is one CODEX_HOME whose auth snapshots are accounts.

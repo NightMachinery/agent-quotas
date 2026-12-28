@@ -123,17 +123,19 @@ type Snapshot struct {
 	// SavedResets is how many unused resets the account holds (Codex's "Full
 	// reset" grants): its owner can end a block at any moment with one.
 	SavedResets int `json:"saved_resets,omitempty"`
-	// Resets are unused resets the owner entered by hand, for a provider
-	// whose usage data does not list them (Claude).
-	Resets      []SavedReset    `json:"resets,omitempty"`
-	Notes       []Note          `json:"notes"`
-	FetchedAt   *float64        `json:"fetched_at"`
-	Source      string          `json:"source"`
-	Stale       bool            `json:"stale"`
-	StaleReason *string         `json:"stale_reason"`
-	Error       *string         `json:"error"`
-	Native      json.RawMessage `json:"native,omitempty"`
-	Poll        PollInfo        `json:"poll"`
+	// Resets are a Claude account's unused resets: those its usage data lists
+	// (ResetsListed), or else those the owner entered by hand.
+	Resets       []SavedReset    `json:"resets,omitempty"`
+	ResetsListed bool            `json:"resets_listed,omitempty"`
+	ResetsWhyNot string          `json:"resets_why_not,omitempty"` // why the usage data lists none, in the provider's word
+	Notes        []Note          `json:"notes"`
+	FetchedAt    *float64        `json:"fetched_at"`
+	Source       string          `json:"source"`
+	Stale        bool            `json:"stale"`
+	StaleReason  *string         `json:"stale_reason"`
+	Error        *string         `json:"error"`
+	Native       json.RawMessage `json:"native,omitempty"`
+	Poll         PollInfo        `json:"poll"`
 }
 
 // SavedReset is one unused reset of an account's limits.
@@ -234,6 +236,13 @@ func RateLimited(err error) bool {
 
 // ErrUnknownAccount is returned for an account id no reader serves.
 var ErrUnknownAccount = errors.New("unknown account")
+
+// ErrResetUnavailable: the account does not list that reset as available.
+var ErrResetUnavailable = errors.New("this account has no unused reset with that id")
+
+// ErrResetUnknown: the request to use a reset was sent and no clear answer
+// came, so it may or may not have been used.
+var ErrResetUnknown = errors.New("no clear answer: the reset may or may not have been used")
 
 // ID builds an account id.
 func ID(provider, name string) string { return provider + ":" + name }

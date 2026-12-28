@@ -609,11 +609,24 @@ func (d *Daemon) decorate(a *account) model.Snapshot {
 	}
 	p.NextPollAt = model.F(model.Unix(d.nextPollLocked(a)))
 	s.Poll = p
-	if d.opts.Entered != nil {
+	if s.ResetsListed {
+		s.Resets = unexpired(s.Resets, model.Unix(d.now()))
+	} else if d.opts.Entered != nil {
 		s.Resets = d.opts.Entered.For(a.ref.ID)
 	}
 	s.Windows = append([]model.Window(nil), s.Windows...)
 	return s
+}
+
+// unexpired are the resets still there at now: a reading can be old.
+func unexpired(list []model.SavedReset, now float64) []model.SavedReset {
+	var out []model.SavedReset
+	for _, r := range list {
+		if r.ExpiresAt == nil || *r.ExpiresAt > now {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (d *Daemon) recordTransition(t model.Transition, s model.Snapshot) {
