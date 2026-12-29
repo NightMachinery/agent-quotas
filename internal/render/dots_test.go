@@ -61,12 +61,12 @@ func TestCodexResetsReachTheReport(t *testing.T) {
 
 // A reset entered for a Claude account reaches its row like Codex's own.
 func TestEnteredResetsReachTheReport(t *testing.T) {
-	env := Envelope{Agent: "claude", Report: json.RawMessage(`[{"profile": "default", "source": "api", "plan": "pro", "windows": [], "resets": [{"id": "manual-1", "title": "Full reset", "expires_at": 1700200000}]}]`)}
+	env := Envelope{Agent: "claude", Report: json.RawMessage(`[{"profile": "default", "source": "api", "plan": "pro", "windows": [], "resets": [{"id": "manual-1", "title": "Full reset", "expires_at": 1700200000, "clears": ["session"]}]}]`)}
 	got, err := agentStatusJSON([]Envelope{env}, time.Unix(goldenNow, 0), time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"resets": [{"expires_at": 1700200000, "id": "manual-1", "title": "Full reset"}]`, "Limit reset available: Full reset, expires in 2d 7h"} {
+	for _, want := range []string{`"resets": [{"expires_at": 1700200000, "id": "manual-1", "title": "Full reset", "clears": ["session"]}]`, "Limit reset available: Full reset, expires in 2d 7h"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("lacks %s: %s", want, got)
 		}

@@ -143,7 +143,20 @@ type SavedReset struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title,omitempty"`
 	ExpiresAt *float64 `json:"expires_at"`
+	// Clears names what using it refills (the Clears constants); empty when
+	// the provider does not say, or says something unknown here.
+	Clears []string `json:"clears,omitempty"`
 }
+
+// What a reset refills.
+const (
+	ClearsSession   = "session"       // the 5-hour window
+	ClearsWeekly    = "weekly_all"    // the weekly window of every model
+	ClearsScoped    = "weekly_scoped" // the weekly cap of one model family (Fable)
+	ClearsScopedAll = "weekly_scoped_share"
+	// ClearsScopedAll: of the weekly window of every model, only what that
+	// family used.
+)
 
 // Document is the answer to a read of several accounts.
 type Document struct {

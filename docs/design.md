@@ -998,7 +998,10 @@ lists them.
   itself Claude Code (`claude-cli/<the version in ~/.local/bin/claude>`), which
   can stop working and which Anthropic may object to. With it on:
   - the usage endpoint is asked with `?cedar_ember=1`, in the same request as
-    ever, and the account's `resets` are what it lists (`resets_listed`);
+    ever, and the account's `resets` are what it lists (`resets_listed`), each
+    with what it refills (`clears`: `session`, `weekly_all`, `weekly_scoped`,
+    and `weekly_scoped_share` when the weekly window gets back only what that
+    model family used, as with a Fable reset);
   - `claude.Reader.UseReset` reads the list again, and only if the reset is
     still there asks `GET /api/oauth/profile` for the organization and then
     `POST /api/organizations/<org>/reset_rate_limits` with the program, the

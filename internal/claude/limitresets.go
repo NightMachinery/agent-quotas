@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,9 +105,38 @@ func limitResets(payload *value, now float64, loc *time.Location) (list []model.
 		if n := int(left.float()); n > 1 {
 			title += fmt.Sprintf(" (%d left)", n)
 		}
-		list = append(list, model.SavedReset{ID: id, Title: title, ExpiresAt: ends})
+		list = append(list, model.SavedReset{ID: id, Title: title, ExpiresAt: ends, Clears: clears(g)})
 	}
 	return list, true
+}
+
+// clears says what a grant refills. The endpoint names the weekly window of
+// the models that usage credits may extend (Fable) seven_day_overage_included,
+// and with gives_back_weekly what they used leaves the weekly window of every
+// model too. An unknown window makes the whole answer unknown.
+func clears(grant *value) []string {
+	list := grant.get("clears")
+	if list == nil || list.kind != 'a' {
+		return nil
+	}
+	var out []string
+	scoped := false
+	for _, x := range list.arr {
+		switch name, _ := x.str(); name {
+		case "five_hour":
+			out = append(out, model.ClearsSession)
+		case "seven_day":
+			out = append(out, model.ClearsWeekly)
+		case "seven_day_overage_included":
+			out, scoped = append(out, model.ClearsScoped), true
+		default:
+			return nil
+		}
+	}
+	if scoped && !slices.Contains(out, model.ClearsWeekly) && grant.get("gives_back_weekly").truthy() {
+		out = append(out, model.ClearsScopedAll)
+	}
+	return out
 }
 
 func clipTitle(s string) string {

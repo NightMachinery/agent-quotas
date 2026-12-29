@@ -16,8 +16,8 @@ import (
 
 const usageWithResets = `{"limits":[{"kind":"weekly_all","percent":100,"resets_at":1800300000}],
  "cedar_ember":{"eligible":true,"next_grant_id":"holiday","grants":[
-  {"id":"holiday","label":"Full  reset","resets_left":1,"usable_now":true,"ends_at":"2027-01-20T08:00:00Z"},
-  {"id":"two","label":"","resets_left":2,"ends_at":null},
+  {"id":"holiday","label":"Full  reset","resets_left":1,"usable_now":true,"ends_at":"2027-01-20T08:00:00Z","clears":["five_hour","seven_day_overage_included"],"gives_back_weekly":true},
+  {"id":"two","label":"","resets_left":2,"ends_at":null,"clears":["seven_day","something_new"]},
   {"id":"gone","label":"Old","resets_left":1,"ends_at":"2020-01-01T00:00:00Z"},
   {"id":"spent","label":"Spent","resets_left":0,"ends_at":"2027-01-20T08:00:00Z"},
   {"id":"Bad id/../x","label":"Odd","resets_left":1}]}}`
@@ -43,6 +43,10 @@ func TestLimitResetsListed(t *testing.T) {
 	if !s.ResetsListed || len(s.Resets) != 2 || s.Resets[0].ID != "holiday" || s.Resets[0].Title != "Full reset" ||
 		s.Resets[0].ExpiresAt == nil || s.Resets[1].Title != "Limit reset (2 left)" || s.Resets[1].ExpiresAt != nil {
 		t.Fatalf("%v %+v", s.ResetsListed, s.Resets)
+	}
+	// What it refills; with an unknown window in the list, nothing is said.
+	if got := strings.Join(s.Resets[0].Clears, " "); got != "session weekly_scoped weekly_scoped_share" || s.Resets[1].Clears != nil {
+		t.Fatalf("clears: %q %q", got, s.Resets[1].Clears)
 	}
 
 	// Refused, or silent about them: what the owner entered still counts.

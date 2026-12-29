@@ -222,7 +222,15 @@ func claudeAccounts(report any, now float64, loc *time.Location) []*Object {
 		var resets []any
 		for _, x := range asList(row.Get("resets")) {
 			r := needObject(x)
-			resets = append(resets, resetRow(r.Get("id"), r.Get("title"), r.Get("expires_at")))
+			o := resetRow(r.Get("id"), r.Get("title"), r.Get("expires_at"))
+			var clears []any
+			for _, c := range asList(r.Get("clears")) {
+				clears = append(clears, Clean(c))
+			}
+			if len(clears) > 0 {
+				o.Set("clears", clears)
+			}
+			resets = append(resets, o)
 			if e, ok := asNumLoose(r.Get("expires_at")); ok {
 				addNote(account, "dim", "Limit reset available: "+strOf(or(r.Get("title"), "reset"))+", expires in "+Duration(math.Max(0, e.F-now)))
 			}
