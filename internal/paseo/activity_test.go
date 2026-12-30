@@ -177,6 +177,28 @@ func TestKeeperPingTurnFallbackOnPingTime(t *testing.T) {
 	}
 }
 
+// A schedule or another agent started the failed turn: Paseo's
+// lastUserMessageAt still names the ping before it, the transcript does not.
+func TestTurnAfterAPingIsContinued(t *testing.T) {
+	h := newHarness(t)
+	act := Activity{Found: true, RealAt: at(9000)}
+	h.e.activityFn = func(*Object, Identity) (Activity, error) { return act, nil }
+	h.record.Set("lastUserMessageAt", ts(2))
+	h.state.Set("cache", Obj("policy", "warm", "last_ping", Obj("at", at(0), "ok", true, "error", "")))
+	h.write()
+	if s := h.tick(); !strings.Contains(s, "sent") {
+		t.Fatal(s)
+	}
+	// A failed ping that the transcript does not have yet is still a ping.
+	h.record.Set("lastUserMessageAt", ts(20002))
+	h.state = h.read()
+	h.state.Set("cache", Obj("policy", "warm", "last_ping", Obj("at", at(20000), "ok", true, "error", "")))
+	h.write()
+	if s := h.tick(); s != StatusPingNotContinued {
+		t.Fatal(s)
+	}
+}
+
 func TestOnKeepsTheCacheObject(t *testing.T) {
 	h := newHarness(t)
 	agentID := "00000000-0000-4000-8000-000000000003"

@@ -393,15 +393,22 @@ func (e *Engine) Activity(record *Object, id Identity) (Activity, error) {
 }
 
 // keeperTurnFailed reports whether the failed last turn was started by a
-// keeper ping: from the transcript, or, without one, from the recorded ping
-// time matching Paseo's lastUserMessageAt.
+// keeper ping: from the transcript, or, where that shows no turn since the
+// ping, from the recorded ping time matching Paseo's lastUserMessageAt. That
+// match alone proves nothing: Paseo leaves lastUserMessageAt at the ping when
+// a schedule or another agent starts the next turn.
 func (e *Engine) keeperTurnFailed(state, record, binding *Object) bool {
-	if act, err := e.Activity(record, identityOf(binding)); err == nil && act.Found && act.LastTurnKeeper {
-		return true
-	}
 	cache, _ := state.Object("cache")
 	ping, _ := cache.Object("last_ping")
 	at, ok := numberOf(ping.Value("at"))
+	if act, err := e.Activity(record, identityOf(binding)); err == nil && act.Found {
+		if act.LastTurnKeeper {
+			return true
+		}
+		if act.RealAt > float64(at) {
+			return false
+		}
+	}
 	user := parseTime(record.Value("lastUserMessageAt"))
 	return ok && at > 0 && user > 0 && user >= float64(at)-pingMatchSlack && user <= float64(at)+pingMatchSlack
 }
