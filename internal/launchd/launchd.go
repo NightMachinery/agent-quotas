@@ -26,6 +26,9 @@ type Spec struct {
 	LogPath string
 	Path    string
 	Home    string
+	// Background makes a job for launchd's background user domain, which is
+	// there while nobody is logged in at the screen.
+	Background bool
 }
 
 var plist = template.Must(template.New("plist").Funcs(template.FuncMap{"x": xmlEscape}).Parse(`<?xml version="1.0" encoding="UTF-8"?>
@@ -43,6 +46,10 @@ var plist = template.Must(template.New("plist").Funcs(template.FuncMap{"x": xmlE
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
+{{- if .Background}}
+	<key>LimitLoadToSessionType</key>
+	<string>Background</string>
+{{- end}}
 	<key>ThrottleInterval</key>
 	<integer>30</integer>
 	<key>WorkingDirectory</key>
@@ -130,7 +137,36 @@ func PlistPath(home string) string {
 	return filepath.Join(home, "Library", "LaunchAgents", Label+".plist")
 }
 
-// Install writes the plist and (re)loads the job.
+// backgroundPlist is the job that runs until the next login, next to the log:
+// in ~/Library/LaunchAgents launchd would load it by itself.
+func backgroundPlist(spec Spec) string {
+	return filepath.Join(filepath.Dir(spec.LogPath), "background.plist")
+}
+
+func guiDomain() string  { return fmt.Sprintf("gui/%d", os.Getuid()) }
+func userDomain() string { return fmt.Sprintf("user/%d", os.Getuid()) }
+
+// noLogin reports that launchd has no GUI domain: nobody is logged in at the
+// screen, as after a crash of the window server.
+func noLogin(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Domain does not support specified action")
+}
+
+// TakeOver stops the background job when this process is the job of a login,
+// so that one daemon runs. Any other process does nothing.
+func TakeOver(ctx context.Context, run procx.Runner, service string) {
+	if service != Label {
+		return
+	}
+	res, err := run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "managername"}, Timeout: 10 * time.Second})
+	if err != nil || strings.TrimSpace(string(res.Stdout)) != "Aqua" {
+		return
+	}
+	_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", userDomain() + "/" + Label}, Timeout: 20 * time.Second})
+}
+
+// Install writes the plist and (re)loads the job. With nobody logged in at
+// the screen it runs in the background domain until the next login.
 func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (string, error) {
 	text, err := Render(spec)
 	if err != nil {
@@ -143,8 +179,10 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return "", err
 	}
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", domain + "/" + Label}, Timeout: 20 * time.Second})
+	domain, load := guiDomain(), path
+	for _, d := range []string{guiDomain(), userDomain()} {
+		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", d + "/" + Label}, Timeout: 20 * time.Second})
+	}
 	// bootout returns before launchd has let go of the job, and a bootstrap
 	// then fails ("Bootstrap failed: 5: Input/output error"), leaving the
 	// daemon unloaded. Retry for a while.
@@ -156,8 +194,18 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 			case <-time.After(bootstrapRetry):
 			}
 		}
-		if _, err = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootstrap", domain, path}, Timeout: 20 * time.Second}); err == nil {
+		if _, err = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootstrap", domain, load}, Timeout: 20 * time.Second}); err == nil {
 			return path, nil
+		}
+		if noLogin(err) && domain == guiDomain() {
+			spec.Background = true
+			domain, load = userDomain(), backgroundPlist(spec)
+			if text, err = Render(spec); err != nil {
+				return path, err
+			}
+			if err = os.WriteFile(load, []byte(text), 0o600); err != nil {
+				return path, err
+			}
 		}
 	}
 	return path, err
@@ -168,8 +216,9 @@ var bootstrapRetry = 2 * time.Second
 
 // Uninstall unloads the job and removes the plist.
 func Uninstall(ctx context.Context, run procx.Runner, home string) error {
-	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", domain + "/" + Label}, Timeout: 20 * time.Second})
+	for _, d := range []string{guiDomain(), userDomain()} {
+		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", d + "/" + Label}, Timeout: 20 * time.Second})
+	}
 	err := os.Remove(PlistPath(home))
 	if os.IsNotExist(err) {
 		return nil

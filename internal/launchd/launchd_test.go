@@ -47,10 +47,20 @@ type fakeRun struct {
 	argvs [][]string
 	// failBootstraps is how many bootstraps fail before one succeeds.
 	failBootstraps int
+	// noGUI refuses the GUI domain, as with nobody logged in at the screen.
+	noGUI bool
+	// manager is what "launchctl managername" prints.
+	manager string
 }
 
 func (f *fakeRun) Run(_ context.Context, c procx.Cmd) (procx.Result, error) {
 	f.argvs = append(f.argvs, c.Argv)
+	if c.Argv[1] == "managername" {
+		return procx.Result{Stdout: []byte(f.manager + "\n")}, nil
+	}
+	if f.noGUI && c.Argv[1] == "bootstrap" && strings.HasPrefix(c.Argv[2], "gui/") {
+		return procx.Result{ExitCode: 125}, errors.New("launchctl: exit status 125: Bootstrap failed: 125: Domain does not support specified action")
+	}
 	if len(c.Argv) > 1 && c.Argv[1] == "bootstrap" && f.failBootstraps > 0 {
 		f.failBootstraps--
 		return procx.Result{ExitCode: 5}, errors.New("Bootstrap failed: 5: Input/output error")
@@ -67,7 +77,7 @@ func TestInstallRetriesBootstrap(t *testing.T) {
 	if _, err := Install(context.Background(), run, Spec{Label: Label, Binary: "/b", LogPath: "/l", Path: "/p", Home: home}, home); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.argvs) != 4 {
+	if len(run.argvs) != 5 {
 		t.Errorf("launchctl calls %v", run.argvs)
 	}
 	run = &fakeRun{failBootstraps: 99}
@@ -89,7 +99,7 @@ func TestInstallUninstallWithFakeLaunchctl(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.argvs) != 2 || run.argvs[1][1] != "bootstrap" {
+	if len(run.argvs) != 3 || run.argvs[2][1] != "bootstrap" {
 		t.Fatalf("launchctl calls %v", run.argvs)
 	}
 	if err := Uninstall(context.Background(), run, home); err != nil {
@@ -97,5 +107,48 @@ func TestInstallUninstallWithFakeLaunchctl(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("plist not removed")
+	}
+}
+
+// With nobody logged in at the screen the job runs in the background domain;
+// the plist of the next login is there all the same.
+func TestInstallWithoutALogin(t *testing.T) {
+	defer func(d time.Duration) { bootstrapRetry = d }(bootstrapRetry)
+	bootstrapRetry = time.Millisecond
+	home := t.TempDir()
+	run := &fakeRun{noGUI: true}
+	spec := Spec{Label: Label, Binary: "/b", LogPath: filepath.Join(home, "daemon.log"), Path: "/p", Home: home}
+	path, err := Install(context.Background(), run, spec, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := run.argvs[len(run.argvs)-1]
+	if last[1] != "bootstrap" || !strings.HasPrefix(last[2], "user/") {
+		t.Fatalf("launchctl calls %v", run.argvs)
+	}
+	job, err := os.ReadFile(last[3])
+	if err != nil || !strings.Contains(string(job), "<string>Background</string>") {
+		t.Errorf("the background job: %v\n%s", err, job)
+	}
+	login, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(login), "Background") {
+		t.Errorf("the login job: %v\n%s", err, login)
+	}
+}
+
+func TestTakeOver(t *testing.T) {
+	for _, c := range []struct {
+		service, manager string
+		stops            bool
+	}{{Label, "Aqua", true}, {Label, "Background", false}, {"", "Aqua", false}} {
+		run := &fakeRun{manager: c.manager}
+		TakeOver(context.Background(), run, c.service)
+		stops := false
+		for _, a := range run.argvs {
+			stops = stops || a[1] == "bootout" && strings.HasPrefix(a[2], "user/")
+		}
+		if stops != c.stops {
+			t.Errorf("%+v: launchctl calls %v", c, run.argvs)
+		}
 	}
 }

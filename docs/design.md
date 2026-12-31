@@ -454,7 +454,8 @@ Back-off: on HTTP 429 or a transport error the account waits
 `max(Retry-After, 60 s * 2^(failures-1))`, capped at `backoff_max_s` (1800 s).
 During back-off, readers get the cached snapshot with `stale: true` and the
 reason; forced refreshes are refused with the back-off deadline instead of
-reaching upstream. A 401 or missing credential is not retried faster than
+reaching upstream. A Codex read that times out keeps the last windows the
+same way, and `agent-status` says how old they are. A 401 or missing credential is not retried faster than
 `min_interval`.
 
 Antigravity's statusline cache is a local file written by agy's own hook, so
@@ -1419,6 +1420,12 @@ include the directories of the binaries it calls) and bootstraps it with
 so the Keychain reads that failed over ssh succeed here, and ssh clients get
 the answer from the socket. `agent-quotas uninstall` boots it out and removes
 the plist. `--print` prints the plist instead.
+
+With nobody logged in at the screen (a crash of the window server logs the
+user out) launchd has no GUI domain. `install` then runs a copy of the job,
+marked for background sessions, in `user/<uid>`; the job of the next login
+stops that copy and takes over. The Keychain may be locked until then, so
+Claude's readings can fail while Codex's work.
 
 ## Deviations recorded during the port
 

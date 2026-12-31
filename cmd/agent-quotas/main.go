@@ -179,6 +179,7 @@ func cmdServe(ctx context.Context, args []string) int {
 		fmt.Fprintf(os.Stderr, "agent-quotas: config: %v\n", err)
 		return exitFail
 	}
+	launchd.TakeOver(ctx, procx.Exec{}, os.Getenv("XPC_SERVICE_NAME"))
 	if err := serve(ctx, cfg, *socket); err != nil {
 		fmt.Fprintf(os.Stderr, "agent-quotas: %v\n", err)
 		return exitFail
