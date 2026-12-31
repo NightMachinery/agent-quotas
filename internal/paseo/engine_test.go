@@ -1122,6 +1122,29 @@ func TestClaudeTaskNoticeWithoutARequestKeepsIt(t *testing.T) {
 	}
 }
 
+// Running /usage at the limit, to see why the agent stopped, adds entries but
+// makes no request: the agent is still stopped. A skill, which looks the same,
+// starts a turn.
+func TestClaudeLocalCommandKeepsTheFailure(t *testing.T) {
+	f := newClaudeFixture(t)
+	f.write(limitEntry("limit-1"))
+	stopped := f.failure()
+	text := func(s string) *Object { return Obj("type", "user", "message", Obj("role", "user", "content", s)) }
+	usage := []*Object{limitEntry("limit-1"), Obj("type", "queue-operation"),
+		text("<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>"),
+		text("<command-name>/usage</command-name>\n<command-message>usage</command-message>"),
+		Obj("type", "system", "subtype", "local_command", "content", "<local-command-stdout>100% used</local-command-stdout>"),
+		text("<local-command-stdout>100% used</local-command-stdout>")}
+	f.write(usage...)
+	if stopped == "" || f.failure() != stopped {
+		t.Fatal("/usage cleared the stop or changed its identity")
+	}
+	f.write(append(usage, Obj("type", "api-request"))...)
+	if f.failure() != "" {
+		t.Fatal("a command that started a turn still counts as stopped")
+	}
+}
+
 func TestClaudeOrdinaryFinishedTurnIsNotAFailure(t *testing.T) {
 	f := newClaudeFixture(t)
 	f.write(Obj("type", "assistant", "message", Obj("content", []any{Obj("type", "text", "text", "Done.")})))

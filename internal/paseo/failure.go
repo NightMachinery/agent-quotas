@@ -130,7 +130,8 @@ func decodeLine(raw []byte) (any, bool) {
 // while it is still the last user/assistant entry of the transcript. A
 // background task's notice that no API request followed is passed over:
 // Claude Code files it while stopped at the limit without starting a turn,
-// so the agent is still stopped.
+// so the agent is still stopped. So is a command that made no request, such as
+// /usage, which people run to see why the agent stopped.
 func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, error) {
 	last, err := claudeLastError(record, nativeHome, tail)
 	if err != nil || last == nil {
@@ -185,7 +186,7 @@ func claudeLastError(record *Object, nativeHome string, tail int64) (*lastError,
 		if typ != "user" && typ != "assistant" {
 			continue // queue, mode and summary bookkeeping is not a turn
 		}
-		if typ == "user" && !requested && taskNotification(entry) {
+		if typ == "user" && !requested && (taskNotification(entry) || localCommand(entry)) {
 			continue
 		}
 		if apiErr, _ := entry.Value("isApiErrorMessage").(bool); typ != "assistant" || !apiErr {
@@ -236,12 +237,30 @@ func taskNotification(entry *Object) bool {
 			return true
 		}
 	}
+	return strings.HasPrefix(userText(entry), "<task-notification>")
+}
+
+// localCommand reports whether a transcript entry is a command Claude Code
+// ran by itself (/usage, /status, ...): its caveat, the command or its output.
+// Skills look the same but start a request, which the caller sees.
+func localCommand(entry *Object) bool {
+	text := userText(entry)
+	for _, tag := range []string{"<local-command-", "<command-name>", "<command-message>"} {
+		if strings.HasPrefix(text, tag) {
+			return true
+		}
+	}
+	return false
+}
+
+// userText is an entry's message when it is plain text, or "".
+func userText(entry *Object) string {
 	msg, _ := entry.Value("message").(*Object)
 	if msg == nil {
-		return false
+		return ""
 	}
 	text, _ := msg.String("content")
-	return strings.HasPrefix(strings.TrimSpace(text), "<task-notification>")
+	return strings.TrimSpace(text)
 }
 
 // codexRollout ports codex_rollout: the session log of a thread. Codex

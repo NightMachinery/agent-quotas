@@ -754,7 +754,8 @@ The live check retains the following guarantees:
    provider transcript (Claude: last user/assistant entry is
    `isApiErrorMessage` with `error: "rate_limit"` or quota text, passing over a
    background task's `<task-notification>` that no `api-request` entry
-   follows, which Claude Code files at the limit without starting a turn;
+   follows, which Claude Code files at the limit without starting a turn, and
+   over a command that made no request (`/usage`);
    Codex: last root
    `task_complete` with a usage-limit error, rollout found through the UUIDv7
    day). Digests are byte-compatible with the Python ones, so an existing

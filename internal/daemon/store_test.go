@@ -244,21 +244,24 @@ func TestTransitionsNotifySubscribers(t *testing.T) {
 	d, c := newTestDaemon(t, r)
 	got := make(chan model.Transition, 4)
 	d.Subscribe(func(tr model.Transition, s model.Snapshot) { got <- tr })
+	// One at a time: subscribers run side by side, in no fixed order.
+	expect := func(from, to string) {
+		t.Helper()
+		select {
+		case tr := <-got:
+			if tr.From != from || tr.To != to {
+				t.Fatalf("transition %s->%s, want %s->%s", tr.From, tr.To, from, to)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("no transition %s->%s", from, to)
+		}
+	}
 	d.Get(context.Background(), "codex:a", true)
+	expect(model.Unknown, model.Blocked)
 	r.set(usable)
 	c.add(10 * time.Second)
 	d.Get(context.Background(), "codex:a", true)
-	want := [][2]string{{model.Unknown, model.Blocked}, {model.Blocked, model.Usable}}
-	for _, w := range want {
-		select {
-		case tr := <-got:
-			if tr.From != w[0] || tr.To != w[1] {
-				t.Fatalf("transition %s->%s, want %s->%s", tr.From, tr.To, w[0], w[1])
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("no transition %v", w)
-		}
-	}
+	expect(model.Blocked, model.Usable)
 	ts, err := d.Transitions(0)
 	if err != nil || len(ts) != 2 {
 		t.Fatalf("recorded transitions: %v %v", ts, err)
