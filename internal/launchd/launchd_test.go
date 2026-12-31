@@ -77,7 +77,7 @@ func TestInstallRetriesBootstrap(t *testing.T) {
 	if _, err := Install(context.Background(), run, Spec{Label: Label, Binary: "/b", LogPath: "/l", Path: "/p", Home: home}, home); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.argvs) != 5 {
+	if len(run.argvs) != 6 {
 		t.Errorf("launchctl calls %v", run.argvs)
 	}
 	run = &fakeRun{failBootstraps: 99}
@@ -99,7 +99,7 @@ func TestInstallUninstallWithFakeLaunchctl(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if len(run.argvs) != 3 || run.argvs[2][1] != "bootstrap" {
+	if len(run.argvs) != 4 || run.argvs[3][1] != "bootstrap" {
 		t.Fatalf("launchctl calls %v", run.argvs)
 	}
 	if err := Uninstall(context.Background(), run, home); err != nil {
@@ -130,6 +130,10 @@ func TestInstallWithoutALogin(t *testing.T) {
 	if err != nil || !strings.Contains(string(job), "<string>Background</string>") {
 		t.Errorf("the background job: %v\n%s", err, job)
 	}
+	// launchd refuses a login's job whose label the background domain has.
+	if !strings.Contains(string(job), "<string>"+backgroundLabel+"</string>") || backgroundLabel == Label {
+		t.Errorf("the background job has the login's label:\n%s", job)
+	}
 	login, err := os.ReadFile(path)
 	if err != nil || strings.Contains(string(login), "Background") {
 		t.Errorf("the login job: %v\n%s", err, login)
@@ -145,7 +149,7 @@ func TestTakeOver(t *testing.T) {
 		TakeOver(context.Background(), run, c.service)
 		stops := false
 		for _, a := range run.argvs {
-			stops = stops || a[1] == "bootout" && strings.HasPrefix(a[2], "user/")
+			stops = stops || a[1] == "bootout" && strings.HasPrefix(a[2], "user/") && strings.HasSuffix(a[2], "/"+backgroundLabel)
 		}
 		if stops != c.stops {
 			t.Errorf("%+v: launchctl calls %v", c, run.argvs)

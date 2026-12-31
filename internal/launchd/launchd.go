@@ -19,6 +19,17 @@ import (
 // Label is the launchd job label.
 const Label = "io.github.nightmachinery.agent-quotas"
 
+// backgroundLabel is the label of the job that runs while nobody is logged
+// in. It must differ from Label: launchd does not load a login's job when the
+// background domain already has one of the same label.
+const backgroundLabel = Label + ".background"
+
+// jobs are the places a daemon's job can be. Before December 2026 the
+// background job had the login's label.
+func jobs() []string {
+	return []string{guiDomain() + "/" + Label, userDomain() + "/" + backgroundLabel, userDomain() + "/" + Label}
+}
+
 // Spec is what goes into the plist.
 type Spec struct {
 	Label   string
@@ -162,7 +173,7 @@ func TakeOver(ctx context.Context, run procx.Runner, service string) {
 	if err != nil || strings.TrimSpace(string(res.Stdout)) != "Aqua" {
 		return
 	}
-	_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", userDomain() + "/" + Label}, Timeout: 20 * time.Second})
+	_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", userDomain() + "/" + backgroundLabel}, Timeout: 20 * time.Second})
 }
 
 // Install writes the plist and (re)loads the job. With nobody logged in at
@@ -180,8 +191,8 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 		return "", err
 	}
 	domain, load := guiDomain(), path
-	for _, d := range []string{guiDomain(), userDomain()} {
-		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", d + "/" + Label}, Timeout: 20 * time.Second})
+	for _, job := range jobs() {
+		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", job}, Timeout: 20 * time.Second})
 	}
 	// bootout returns before launchd has let go of the job, and a bootstrap
 	// then fails ("Bootstrap failed: 5: Input/output error"), leaving the
@@ -198,7 +209,7 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 			return path, nil
 		}
 		if noLogin(err) && domain == guiDomain() {
-			spec.Background = true
+			spec.Background, spec.Label = true, backgroundLabel
 			domain, load = userDomain(), backgroundPlist(spec)
 			if text, err = Render(spec); err != nil {
 				return path, err
@@ -216,8 +227,8 @@ var bootstrapRetry = 2 * time.Second
 
 // Uninstall unloads the job and removes the plist.
 func Uninstall(ctx context.Context, run procx.Runner, home string) error {
-	for _, d := range []string{guiDomain(), userDomain()} {
-		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", d + "/" + Label}, Timeout: 20 * time.Second})
+	for _, job := range jobs() {
+		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", job}, Timeout: 20 * time.Second})
 	}
 	err := os.Remove(PlistPath(home))
 	if os.IsNotExist(err) {

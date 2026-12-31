@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -18,6 +19,11 @@ func TestHolds(t *testing.T) {
 	q := quotaAdapter{holds: h}
 	if ok, err := q.usable("claude:work", true, nil); ok || err != nil {
 		t.Fatalf("held account usable: %v %v", ok, err)
+	}
+	// Also without a reading: the engine may otherwise go by the reset time in
+	// the agent's own limit message.
+	if ok, err := q.usable("claude:work", false, errors.New("reading is stale")); ok || err != nil {
+		t.Fatalf("held account without a reading: %v %v", ok, err)
 	}
 	if ok, _ := (quotaAdapter{}).usable("claude:work", true, nil); !ok {
 		t.Fatal("an adapter without holds (native) saw the hold")

@@ -148,6 +148,7 @@ func claudeLimitFailure(record *Object, nativeHome string, tail int64) (string, 
 type lastError struct {
 	kind, text, session string
 	id                  any
+	at                  float64 // when it happened (Unix), 0 if not known
 }
 
 // claudeLastError is the API error entry that is still the last
@@ -221,7 +222,8 @@ func claudeLastError(record *Object, nativeHome string, tail int64) (*lastError,
 			text = pyStr(content)
 		}
 		kind, _ := entry.String("error")
-		return &lastError{kind: kind, text: text, session: session, id: entry.Value("uuid")}, nil
+		return &lastError{kind: kind, text: text, session: session, id: entry.Value("uuid"),
+			at: parseTime(entry.Value("timestamp"))}, nil
 	}
 	return nil, nil
 }

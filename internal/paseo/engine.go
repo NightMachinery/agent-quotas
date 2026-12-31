@@ -567,7 +567,10 @@ func (e *Engine) tick(ctx context.Context, path string, batch *PollListing) (str
 		default:
 			usable, err := e.quotaFor(ctx, home, stored.Value("provider"), model)
 			if err != nil {
-				return "", err
+				if ctx.Err() != nil || !e.resetPassed(record, identityOf(stored)) {
+					return "", err
+				}
+				usable = true
 			}
 			if !usable {
 				setStatus(StatusWaitingQuota)

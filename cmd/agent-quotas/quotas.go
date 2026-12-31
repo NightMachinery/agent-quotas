@@ -29,12 +29,16 @@ type quotaAdapter struct {
 	holds *holdSet
 }
 
-// usable is a verdict, false for a held account.
+// usable is a verdict, false for a held account, read or not: a hold does
+// not depend on the reading.
 func (q quotaAdapter) usable(id string, ok bool, err error) (bool, error) {
+	if q.holds.held(id) {
+		return false, nil
+	}
 	if err != nil || !ok {
 		return ok, err
 	}
-	return !q.holds.held(id), nil
+	return true, nil
 }
 
 func (q quotaAdapter) get(ctx context.Context, id string) (model.Snapshot, error) {
@@ -54,7 +58,7 @@ func (q quotaAdapter) Claude(ctx context.Context, profile, family string) (bool,
 	id := model.ID(model.Claude, profile)
 	s, err := q.get(ctx, id)
 	if err != nil {
-		return false, err
+		return q.usable(id, false, err)
 	}
 	ok, err := claudeUsableFor(s, family)
 	return q.usable(id, ok, err)

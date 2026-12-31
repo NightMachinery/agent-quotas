@@ -770,7 +770,11 @@ The live check retains the following guarantees:
    back-off). An account held through `PUT /v1/holds` counts as not
    usable. Not usable: waiting for quota recovery. Unknown (a failed or
    stale reading): the check is postponed and the registration left as it
-   is, exactly as the old watcher did on a reader error.
+   is, except for a Claude agent on an account that is not held whose own
+   limit message gives a reset time ("resets 4:30pm (Europe/Berlin)") that
+   passed at least 2 minutes ago: that counts as usable. A retry that still
+   finds no room fails with a new message and a later time, so a wrong guess
+   costs one request.
 8. Re-inspect and re-read the stored record; if anything changed (status,
    permission, binding, failure identity), skip.
 9. Record `claimed_failure` (atomic write, fsync) **before** sending.
@@ -1424,7 +1428,9 @@ the plist. `--print` prints the plist instead.
 With nobody logged in at the screen (a crash of the window server logs the
 user out) launchd has no GUI domain. `install` then runs a copy of the job,
 marked for background sessions, in `user/<uid>`; the job of the next login
-stops that copy and takes over. The Keychain may be locked until then, so
+stops that copy and takes over. The copy has a label of its own
+(`...agent-quotas.background`): launchd does not load a login's job when the
+background domain already has one of that label. The Keychain may be locked until then, so
 Claude's readings can fail while Codex's work.
 
 ## Deviations recorded during the port
