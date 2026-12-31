@@ -301,6 +301,12 @@ func providerEnvelope(cfg *config.Config, agent string, snaps []model.Snapshot, 
 		for _, s := range mine {
 			if !strings.Contains(s.Name, "/") && len(s.Native) > 0 {
 				rows = append(rows, s.Native)
+				if s.Stale && s.StaleReason != nil && s.FetchedAt != nil && len(s.Windows) > 0 {
+					if env.Stale == nil {
+						env.Stale = map[string]render.StaleReading{}
+					}
+					env.Stale[s.Name] = render.StaleReading{FetchedAt: *s.FetchedAt, Reason: *s.StaleReason}
+				}
 			}
 		}
 		if len(rows) > 0 {

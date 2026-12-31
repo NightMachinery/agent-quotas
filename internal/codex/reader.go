@@ -314,6 +314,17 @@ func classify(err error) error {
 	return err
 }
 
+// authFailed reports whether a failed read says the login no longer works:
+// the last reading is then no guide to what the account can do.
+func authFailed(err error) bool {
+	var se *statusError
+	if !errors.As(err, &se) {
+		return false
+	}
+	text := se.msg + "\n" + se.stderr
+	return !reRateLimited.MatchString(text) && reAuthFailure.MatchString(text)
+}
+
 // Read reads one account. On failure it returns the error and a Snapshot
 // whose Native is the Python's error row (ok: false), so a caller can still
 // show it.
@@ -344,6 +355,11 @@ func (r *Reader) Read(ctx context.Context, ref model.AccountRef, opts model.Read
 		snap.Error = model.S(st.Error)
 		snap.Native = dumpTight(statusJSON(st, display{FullPct: r.fullPct()}))
 		snap.Active = model.B(r.isActive(ref, st))
+		if !authFailed(err) {
+			// No reading at all: naming no source keeps the last good one,
+			// which this empty row would otherwise replace.
+			snap.Source, snap.FetchedAt = "", nil
+		}
 		return snap, classify(err)
 	}
 	snap := r.snapshot(ref, res, now)

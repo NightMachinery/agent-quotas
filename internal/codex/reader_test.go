@@ -416,10 +416,13 @@ func TestReadFailures(t *testing.T) {
 	}
 
 	r = newTestReader(e, &fakeLauncher{respond: errorWith("401 Unauthorized")})
-	_, err = r.Read(ctx, refs[0], model.ReadOptions{})
+	s, err = r.Read(ctx, refs[0], model.ReadOptions{})
 	var up *model.UpstreamError
 	if err == nil || errors.As(err, &up) {
 		t.Errorf("auth failure should be a plain error, got %v", err)
+	}
+	if s.Source == "" {
+		t.Errorf("an auth failure must replace the last reading")
 	}
 
 	r = newTestReader(e, &fakeLauncher{err: exec.ErrNotFound})
@@ -448,6 +451,9 @@ func TestReadFailures(t *testing.T) {
 	}
 	if s.Error == nil || !strings.Contains(*s.Error, "timed out") {
 		t.Errorf("snapshot error = %v", s.Error)
+	}
+	if s.Source != "" || s.FetchedAt != nil {
+		t.Errorf("a timeout is no reading, yet names one: source %q, fetched %v", s.Source, s.FetchedAt)
 	}
 }
 

@@ -211,6 +211,31 @@ func TestFallbackSnapshotUsedOnlyWhenNewer(t *testing.T) {
 	}
 }
 
+// A read that failed without a reading keeps the last one, marked stale.
+func TestFailedReadKeepsTheLastWindows(t *testing.T) {
+	r := &fakeReader{provider: model.Codex, names: []string{"a"}}
+	d, c := newTestDaemon(t, r)
+	used := 42.0
+	at := model.Unix(c.now())
+	r.set(func(model.AccountRef, bool) (model.Snapshot, error) {
+		return model.Snapshot{Verdict: model.Usable, Source: "app-server", FetchedAt: model.F(at), Active: model.B(false),
+			Windows: []model.Window{{Window: "5h", UsedPercent: &used}}}, nil
+	})
+	d.Get(context.Background(), "codex:a", true)
+	r.set(func(model.AccountRef, bool) (model.Snapshot, error) {
+		return model.Snapshot{Verdict: model.Unknown, Error: model.S("timed out"), Active: model.B(true)},
+			&model.UpstreamError{Err: errors.New("timed out")}
+	})
+	c.add(10 * time.Minute)
+	s, _ := d.Get(context.Background(), "codex:a", true)
+	if len(s.Windows) != 1 || s.Verdict != model.Usable || !s.Stale || s.StaleReason == nil || *s.FetchedAt != at {
+		t.Fatalf("the last reading was lost: %+v", s)
+	}
+	if s.Active == nil || !*s.Active {
+		t.Error("which account is active is known without the reading")
+	}
+}
+
 func TestTransitionsNotifySubscribers(t *testing.T) {
 	r := &fakeReader{provider: model.Codex, names: []string{"a"}}
 	r.set(func(model.AccountRef, bool) (model.Snapshot, error) {

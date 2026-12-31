@@ -533,6 +533,9 @@ func (d *Daemon) apply(a *account, snap model.Snapshot, err error) (*model.Trans
 			a.snap.Stale = true
 			a.snap.StaleReason = model.S(msg)
 			a.snap.Error = model.S(msg)
+			if snap.Active != nil {
+				a.snap.Active = snap.Active // known without the reading
+			}
 		default:
 			s := emptySnapshot(a.ref)
 			if snap.Verdict == model.SignedOut {

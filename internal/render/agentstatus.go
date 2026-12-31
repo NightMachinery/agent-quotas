@@ -18,6 +18,15 @@ type Envelope struct {
 	Exit       int               `json:"exit"`
 	Report     json.RawMessage   `json:"report"`
 	CacheFiles map[string]string `json:"cache_files"`
+	// Stale names the Codex accounts whose row is the last good reading,
+	// since a newer read failed.
+	Stale map[string]StaleReading `json:"stale,omitempty"`
+}
+
+// StaleReading is when a kept reading was made, and why no newer one is.
+type StaleReading struct {
+	FetchedAt float64 `json:"fetched_at"`
+	Reason    string  `json:"reason"`
 }
 
 // Titles are the section titles per provider.
@@ -291,7 +300,7 @@ func codexLimit(status any) *Object {
 	return codexLimit(okEntries[0])
 }
 
-func codexAccounts(report any, now float64) []*Object {
+func codexAccounts(report any, stale map[string]StaleReading, now float64) []*Object {
 	rep := needObject(report)
 	var accounts []*Object
 	for _, r := range iterList(getOr(rep, "authFiles", []any{report})) {
@@ -308,9 +317,19 @@ func codexAccounts(report any, now float64) []*Object {
 			account.Set("_display_state", "unavailable")
 			account.Set("_display_source", "")
 		}
+		alias, _ := row.Get("alias").(string)
+		old, isOld := stale[alias]
+		if isOld && !truthy(account.Get("error")) {
+			age := Duration(math.Max(0, now-old.FetchedAt))
+			account.Set("_display_source", "cache "+age+" (stale)")
+			addNote(account, "warning", "Last read "+age+" ago; reading it again failed: "+old.Reason)
+		}
 		for _, w := range iterList(getOr(quota, "windows", []any{})) {
 			window := needObject(w)
 			addWindow(account, "Codex", codexWindow(window), window.Get("usedPercent"), window.Get("resetsAt"))
+			if reset, ok := asNumLoose(window.Get("resetsAt")); isOld && ok && reset.F > 0 && reset.F <= now {
+				addNote(account, "warning", codexWindow(window)+": has reset since that reading, so less is used than shown")
+			}
 		}
 		reserve := needObject(or(quota.Get("lunaReserve"), NewObject()))
 		limits := iterList(or(quota.Get("limits"), []any{}))
@@ -469,7 +488,7 @@ func sectionAccounts(env Envelope, now float64, loc *time.Location) (accounts []
 	case "claude":
 		return claudeAccounts(report, now, loc), nil
 	case "codex":
-		return codexAccounts(report, now), nil
+		return codexAccounts(report, env.Stale, now), nil
 	}
 	for _, r := range iterList(report) {
 		row := asObject(r)
