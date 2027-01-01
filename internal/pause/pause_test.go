@@ -50,3 +50,30 @@ func TestStoreKeepsPausesAcrossOpens(t *testing.T) {
 		t.Fatal("a nil store paused something")
 	}
 }
+
+func TestResetBetween(t *testing.T) {
+	at := time.Date(2026, 12, 31, 18, 50, 0, 0, time.UTC)
+	hour := func(h float64) *time.Time { x := at.Add(time.Duration(h * float64(time.Hour))); return &x }
+	pct := func(v float64) *float64 { return &v }
+	week := 7 * 24.0
+	for _, c := range []struct {
+		name  string
+		until Until
+		now   float64
+		read  Reading
+		want  bool
+	}{
+		{"its time has not come", Until{Window: "weekly", ResetsAt: hour(19), UsedPercent: pct(96)}, 18, Reading{hour(19), pct(100)}, false},
+		{"its time has come, whatever is read", Until{Window: "weekly", ResetsAt: hour(19)}, 19, Reading{}, true},
+		{"reset early", Until{Window: "weekly", ResetsAt: hour(19), UsedPercent: pct(96)}, 3, Reading{hour(2 + week), pct(1)}, true},
+		{"the same reset, read a little later", Until{Window: "weekly", ResetsAt: hour(19), UsedPercent: pct(96)}, 3, Reading{hour(19.1), pct(95)}, false},
+		{"an unused window moves with the clock", Until{Window: "weekly", ResetsAt: hour(week), UsedPercent: pct(0)}, 3, Reading{hour(3 + week), pct(0)}, false},
+		{"start unknown, no reset since", Until{Window: "weekly"}, 3, Reading{hour(19), pct(96)}, false},
+		{"start unknown, reset since", Until{Window: "weekly"}, 21, Reading{hour(19 + week), pct(3)}, true},
+		{"5h, nothing read for its whole length", Until{Window: "5h"}, 5, Reading{}, true},
+	} {
+		if got := c.until.ResetBetween(at, *hour(c.now), c.read); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}

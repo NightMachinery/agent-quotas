@@ -978,10 +978,27 @@ them on the user's behalf.
   prompt first.
 - **CLI:** `agent-quotas pause AGENT_ID --window weekly|5h | --at TIME`,
   `unpause AGENT_ID [--no-resume]`, `pauses [--json]`.
+- **End, checked every minute** (`cmd/agent-quotas/pausewatch.go`):
+  - a person's message after the pause began, or a turn that is running when
+    its time comes: `woken`, no prompt. A child's finish notice is not
+    recorded as such a message, so an agent that got only that is resumed;
+  - archived or deleted: `gone`;
+  - the fixed time has passed: `resumed`;
+  - the window reset: `resumed`, once the account has room for the agent's
+    model (after 15 minutes also when its quota cannot be read). The reset is
+    the reset time noted at the start passing, or that time jumping half an
+    hour or more later with the window less full (an early reset). A pause
+    that began while the quota could not be read gets its reset time from the
+    next reading, and counts as reset when the window read then began after
+    it. A `window` the account does not have is refused at the start.
+  - `clear` pauses (the reserve) are not ended here; nothing makes them yet.
+  A resume prompt that could not be sent is tried again, after 20 s to 10
+  minutes, unless the agent's record shows that it arrived.
 - **Resume prompt:** with `paseo.desk_command` set (for example
   `agent-desk`), what `<desk_command> prompt resume <id> --why <why> --since
   <time>` prints, which names the agent's desk nodes and parent; otherwise
-  `Continue.`. A failing desk command sends nothing.
+  `Continue.` with when the pause was set and what ended it. A failing desk
+  command sends nothing.
 
 ## Unused resets
 

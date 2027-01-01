@@ -213,12 +213,13 @@ func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, sr
 	}
 	pe := paseo.New(cfg, pquotas)
 	pe.Paused = pauses.Paused
-	pz := &pauser{cfg: cfg, store: pauses, eng: pe, cli: paseo.CLI{Binary: cfg.Paseo.Binary}, changed: func(string) {
+	pz := &pauser{cfg: cfg, store: pauses, eng: pe, cli: paseo.CLI{Binary: cfg.Paseo.Binary}, quotas: pquotas, log: logger, changed: func(string) {
 		if ps != nil {
 			ps.request(paseoKick{all: true})
 		}
 	}}
 	pz.handlers(srv)
+	runs = append(runs, pz.watch)
 	ns, neng := attachNative(cfg, d, quotas, logger)
 	if ns != nil {
 		runs = append(runs, ns.run)

@@ -38,6 +38,8 @@ type Until struct {
 	// time jumping later) ends the pause too.
 	Window   string     `json:"window,omitempty"`
 	ResetsAt *time.Time `json:"resets_at,omitempty"`
+	// UsedPercent is how full that window was when the pause began.
+	UsedPercent *float64 `json:"used_percent,omitempty"`
 	// At: a fixed time.
 	At *time.Time `json:"at,omitempty"`
 	// Clear: the account is below its quota reserve again (the reserve's
@@ -58,6 +60,47 @@ func (u Until) Valid() bool {
 		n++
 	}
 	return n == 1 && (u.Window == "" || u.Window == "weekly" || u.Window == "5h")
+}
+
+// Reading is a usage window as it is read now.
+type Reading struct {
+	ResetsAt    *time.Time
+	UsedPercent *float64
+}
+
+// earlyBy is how far a window's reset time must jump to count as a reset;
+// providers report the same reset a little differently from read to read.
+const earlyBy = 30 * time.Minute
+
+func (u Until) length() time.Duration {
+	if u.Window == "5h" {
+		return 5 * time.Hour
+	}
+	return 7 * 24 * time.Hour
+}
+
+// ResetBetween reports whether u's window reset after the pause began at
+// `at`, going by its reading w at now.
+func (u Until) ResetBetween(at, now time.Time, w Reading) bool {
+	// Every window resets within its own length.
+	if !now.Before(at.Add(u.length())) {
+		return true
+	}
+	if u.ResetsAt != nil && !now.Before(*u.ResetsAt) {
+		return true
+	}
+	if w.ResetsAt == nil {
+		return false
+	}
+	if u.ResetsAt == nil {
+		// The reset time was not known at the start: the window read now
+		// began after the pause.
+		return w.ResetsAt.Add(-u.length()).After(at.Add(time.Minute))
+	}
+	// An unused window's reset time moves with the clock, so an early reset
+	// must also have emptied the window.
+	return w.ResetsAt.After(u.ResetsAt.Add(earlyBy)) &&
+		u.UsedPercent != nil && w.UsedPercent != nil && *w.UsedPercent < *u.UsedPercent
 }
 
 // Pause is one paused agent.

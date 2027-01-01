@@ -4,16 +4,18 @@ package main
 // interrupts a running turn and records the pause; while it lasts, the
 // keeper and auto-continue leave the agent alone. Ending it with resume
 // sends the resume prompt agent-desk renders (config paseo.desk_command),
-// or `Continue.` without one.
+// or one of its own without one. pausewatch.go ends pauses on their own.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/NightMachinery/agent-quotas/internal/config"
@@ -52,6 +54,11 @@ type pauser struct {
 	// changed is told an agent whose pause ended, so its auto-continue
 	// registration is checked again.
 	changed func(agentID string)
+	quotas  quotaAdapter
+	log     *log.Logger
+	now     func() time.Time // nil means time.Now
+	// ending is held while a pause ends, so two ends send one prompt.
+	ending sync.Mutex
 }
 
 func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, error) {
@@ -76,6 +83,9 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	if prev, ok := p.store.Get(x.Agent); ok {
 		x.Stopped = prev.Stopped
 	}
+	if err := p.fillWindow(ctx, &x); err != nil {
+		return x, err
+	}
 	// Record first, so nothing resumes it between the stop and the record.
 	if err := p.store.Put(x); err != nil {
 		return x, err
@@ -92,15 +102,53 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	return x, nil
 }
 
+// fillWindow notes the account and when its window is due to reset. An
+// unreadable quota is no error: the watcher reads it later.
+func (p *pauser) fillWindow(ctx context.Context, x *pause.Pause) error {
+	if x.Until.Window == "" {
+		return nil
+	}
+	if x.Account == "" {
+		record, err := p.eng.Stored(x.Agent, x.Home)
+		if err != nil {
+			return nil
+		}
+		if x.Account, err = p.accountOf(x.Home, record); err != nil {
+			x.Account = ""
+			return nil
+		}
+	}
+	w, found, err := p.window(ctx, x.Account, x.Until.Window)
+	if err != nil {
+		return nil
+	}
+	if !found {
+		return fmt.Errorf("%s has no %s window; pause until a time instead (--at)", x.Account, x.Until.Window)
+	}
+	x.Until.UsedPercent = w.UsedPercent
+	if x.Until.ResetsAt == nil {
+		x.Until.ResetsAt = w.ResetsAt
+	}
+	return nil
+}
+
 // end ends agent's pause: with resume, it is sent its resume prompt first.
 func (p *pauser) end(ctx context.Context, agent string, resume bool) (pause.Pause, error) {
+	return p.endBecause(ctx, agent, resume, "")
+}
+
+// endBecause is end, telling a resumed agent why ("your weekly limit has
+// reset"); "" when someone resumed it by hand.
+func (p *pauser) endBecause(ctx context.Context, agent string, resume bool, because string) (pause.Pause, error) {
+	p.ending.Lock()
+	defer p.ending.Unlock()
 	x, ok := p.store.Get(agent)
 	if !ok {
 		return x, pause.ErrNotPaused
 	}
 	how := pause.EndReleased
 	if resume {
-		text, err := p.resumeText(ctx, x)
+		text, err := p.resumeText(ctx, x, because)
 		if err != nil {
 			return x, err
 		}
@@ -121,14 +169,17 @@ func (p *pauser) end(ctx context.Context, agent string, resume bool) (pause.Paus
 }
 
 // resumeText is what a resumed agent is told: agent-desk's prompt where it
-// is configured, else `Continue.`.
-func (p *pauser) resumeText(ctx context.Context, x pause.Pause) (string, error) {
+// is configured, else a line that says what ended.
+func (p *pauser) resumeText(ctx context.Context, x pause.Pause, because string) (string, error) {
 	desk := ""
 	if p.cfg != nil {
 		desk = strings.TrimSpace(p.cfg.Paseo.DeskCommand)
 	}
 	if desk == "" {
-		return "Continue.", nil
+		if because != "" {
+			because = ": " + because
+		}
+		return fmt.Sprintf("Continue. Your pause, set %s, has ended%s.", x.At.Local().Format("Mon 2 Jan 15:04"), because), nil
 	}
 	run := p.run
 	if run == nil {
@@ -189,7 +240,8 @@ const pauseUsage = `usage: agent-quotas pause AGENT_ID (--window weekly|5h [--re
 
 pause interrupts the agent's running turn and leaves it alone (no
 auto-continue, no keepalive pings, no compaction) until its account's
-window resets or the time comes; TIME is RFC 3339. unpause ends it now,
+window resets or the time comes; then it is sent a prompt to continue. A
+message from you ends the pause too. TIME is RFC 3339. unpause ends it now,
 sending its resume prompt unless --no-resume. Needs the daemon.`
 
 func cmdPause(ctx context.Context, args []string) int {
@@ -225,7 +277,11 @@ func cmdPause(ctx context.Context, args []string) int {
 	if err := newClient(2*time.Minute).Do(ctx, "POST", "/v1/pauses", req, &out); err != nil {
 		return clientErr(err)
 	}
-	fmt.Printf("paused %s%s\n", out.Agent, map[bool]string{true: " (its turn was interrupted)"}[out.Stopped])
+	when := ""
+	if out.Until.ResetsAt != nil {
+		when = ", until " + out.Until.ResetsAt.Local().Format("Mon 2 Jan 15:04")
+	}
+	fmt.Printf("paused %s%s%s\n", out.Agent, when, map[bool]string{true: " (its turn was interrupted)"}[out.Stopped])
 	return exitOK
 }
 

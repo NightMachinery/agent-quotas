@@ -1,0 +1,265 @@
+package main
+
+// What ends a pause on its own, checked every minute: its window's reset or
+// its set time (the agent is sent its resume prompt), a person's message in
+// the meantime, or the agent being archived or deleted. The reserve's pauses
+// (until.clear) are not ended here.
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/NightMachinery/agent-quotas/internal/model"
+	"github.com/NightMachinery/agent-quotas/internal/opencode"
+	"github.com/NightMachinery/agent-quotas/internal/paseo"
+	"github.com/NightMachinery/agent-quotas/internal/pause"
+)
+
+const (
+	pauseInterval = time.Minute
+	// pauseReadingAge: before its time, a pause only looks for an early
+	// reset, so the ordinary polls' readings do.
+	pauseReadingAge = 15 * time.Minute
+	// pauseBlindWait: how long after the reset an unreadable quota holds a
+	// resume back.
+	pauseBlindWait = 15 * time.Minute
+)
+
+// pauseCheck is what the watcher remembers of one pause between rounds.
+type pauseCheck struct {
+	at    time.Time // the pause it belongs to
+	due   time.Time // when its end was first seen
+	retry paseo.CheckRetry
+	said  string
+}
+
+// watch ends pauses until ctx does.
+func (p *pauser) watch(ctx context.Context) {
+	checks := map[string]*pauseCheck{}
+	ticker := time.NewTicker(pauseInterval)
+	defer ticker.Stop()
+	for {
+		p.round(ctx, checks)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (p *pauser) round(ctx context.Context, checks map[string]*pauseCheck) {
+	paused, _ := p.store.List()
+	seen := map[string]bool{}
+	for _, x := range paused {
+		if ctx.Err() != nil {
+			return
+		}
+		seen[x.Agent] = true
+		c := checks[x.Agent]
+		if c == nil || !c.at.Equal(x.At) {
+			c = &pauseCheck{at: x.At}
+			checks[x.Agent] = c
+		}
+		now := p.clock()
+		if now.Before(c.retry.At) {
+			continue
+		}
+		said, err := p.check(ctx, x, c, now)
+		if err != nil {
+			c.retry.Failed(now, 10*time.Minute)
+			said = err.Error()
+		} else {
+			c.retry = paseo.CheckRetry{}
+		}
+		if said != c.said && said != "" && ctx.Err() == nil {
+			p.logf("pause %s: %s", x.Agent, said)
+		}
+		c.said = said
+	}
+	for agent := range checks {
+		if !seen[agent] {
+			delete(checks, agent)
+		}
+	}
+}
+
+// check ends x when its time has come and says what it did or waits for.
+func (p *pauser) check(ctx context.Context, x pause.Pause, c *pauseCheck, now time.Time) (string, error) {
+	home := p.eng.ResolveHome(x.Home)
+	record, err := p.eng.Stored(x.Agent, home)
+	if err != nil {
+		if !agentGone(home, x.Agent) {
+			return "", err
+		}
+		return p.drop(x, pause.EndGone)
+	}
+	if archived, _ := record.String("archivedAt"); archived != "" {
+		return p.drop(x, pause.EndGone)
+	}
+	// A person's message only: a child's finish notice is not recorded as
+	// one, so an agent that got just that is still resumed.
+	if paseo.ParseTime(record.Value("lastUserMessageAt")) > seconds(x.At) {
+		return p.drop(x, pause.EndWoken)
+	}
+	due, err := p.due(ctx, x, home, record, now)
+	if err != nil || !due {
+		return "", err
+	}
+	if c.due.IsZero() {
+		c.due = now
+	}
+	if x.Until.Window != "" {
+		room, err := p.eng.Room(ctx, home, record)
+		if err != nil && now.Sub(c.due) < pauseBlindWait {
+			return "", fmt.Errorf("its %s limit has reset, but its quota cannot be read: %w", x.Until.Window, err)
+		}
+		if err == nil && !room {
+			return "its " + x.Until.Window + " limit has reset; waiting until its account is usable", nil
+		}
+	}
+	live, err := p.cli.Inspect(ctx, x.Agent, home)
+	if err != nil {
+		return "", err
+	}
+	if status, _ := live.String("Status"); status == "running" || status == "initializing" {
+		return p.drop(x, pause.EndWoken)
+	}
+	because := "its time has come"
+	if x.Until.Window != "" {
+		because = "your account's " + x.Until.Window + " limit has reset"
+	}
+	if _, err := p.endBecause(ctx, x.Agent, true, because); err != nil {
+		return "", err
+	}
+	return "ended: " + pause.EndResumed, nil
+}
+
+func (p *pauser) drop(x pause.Pause, how string) (string, error) {
+	p.ending.Lock()
+	defer p.ending.Unlock()
+	if _, err := p.store.End(x.Agent, how); err != nil {
+		return "", err
+	}
+	if p.changed != nil {
+		p.changed(x.Agent)
+	}
+	return "ended: " + how, nil
+}
+
+// due reports whether what x waits for has happened.
+func (p *pauser) due(ctx context.Context, x pause.Pause, home string, record *paseo.Object, now time.Time) (bool, error) {
+	switch {
+	case x.Until.At != nil:
+		return !now.Before(*x.Until.At), nil
+	case x.Until.Window == "":
+		return false, nil
+	case x.Until.ResetsAt != nil && !now.Before(*x.Until.ResetsAt):
+		return true, nil
+	}
+	account := x.Account
+	if account == "" {
+		var err error
+		if account, err = p.accountOf(home, record); err != nil {
+			return false, err
+		}
+	}
+	w, found, err := p.window(ctx, account, x.Until.Window)
+	if err != nil {
+		return false, err
+	}
+	if x.Until.ResetBetween(x.At, now, w) {
+		return true, nil
+	}
+	if found && x.Until.ResetsAt == nil && w.ResetsAt != nil {
+		return false, p.store.Update(x.Agent, func(q *pause.Pause) {
+			q.Account = account
+			q.Until.ResetsAt, q.Until.UsedPercent = w.ResetsAt, w.UsedPercent
+		})
+	}
+	return false, nil
+}
+
+// window reads the account's usage window of this name ("weekly" or "5h");
+// of several, the fullest.
+func (p *pauser) window(ctx context.Context, account, name string) (pause.Reading, bool, error) {
+	out := pause.Reading{}
+	s, err := p.quotas.snap(ctx, account, pauseReadingAge)
+	if err != nil {
+		return out, false, err
+	}
+	used := func(w model.Window) float64 {
+		if w.UsedPercent == nil {
+			return 0
+		}
+		return *w.UsedPercent
+	}
+	var best *model.Window
+	for i, w := range s.Windows {
+		if w.Window == name && w.Scope == model.ScopeAccount && (best == nil || used(w) > used(*best)) {
+			best = &s.Windows[i]
+		}
+	}
+	if best == nil {
+		return out, false, nil
+	}
+	out.UsedPercent = best.UsedPercent
+	if best.ResetsAt != nil {
+		t := time.Unix(int64(*best.ResetsAt), 0)
+		out.ResetsAt = &t
+	}
+	return out, true, nil
+}
+
+// accountOf is the account whose quota the agent uses now.
+func (p *pauser) accountOf(home string, record *paseo.Object) (string, error) {
+	id, err := p.eng.SeatOf(home, record)
+	if err != nil {
+		return "", err
+	}
+	switch id.Agent {
+	case model.Codex:
+		return p.quotas.codexAccount(id.NativeHome)
+	case paseo.AgentOpenCode:
+		seat, ok := opencode.SeatOf(paseo.ModelOf(record))
+		if !ok {
+			return "", fmt.Errorf("its OpenCode model names no account")
+		}
+		return seat, nil
+	case paseo.AgentAgy:
+		return model.ID(model.Agy, id.Profile), nil
+	}
+	return model.ID(model.Claude, id.Profile), nil
+}
+
+func (p *pauser) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
+}
+
+func (p *pauser) logf(format string, args ...any) {
+	logger := p.log
+	if logger == nil {
+		logger = log.Default()
+	}
+	logger.Printf(format, args...)
+}
+
+func seconds(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
+
+// agentGone reports that this Paseo home is readable and has no such agent.
+func agentGone(home, agent string) bool {
+	agents := filepath.Join(home, "agents")
+	if entries, err := os.ReadDir(agents); err != nil || len(entries) == 0 {
+		return false
+	}
+	flat, _ := filepath.Glob(filepath.Join(agents, agent+".json"))
+	nested, _ := filepath.Glob(filepath.Join(agents, "*", agent+".json"))
+	return len(flat)+len(nested) == 0
+}

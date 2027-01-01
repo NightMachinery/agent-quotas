@@ -450,6 +450,16 @@ func (e *Engine) quotaFor(ctx context.Context, home string, provider any, model 
 	return e.Quotas.Claude(ctx, id.Profile, ModelFamily(model))
 }
 
+// SeatOf is the account identity a stored agent's provider resolves to now.
+func (e *Engine) SeatOf(home string, record *Object) (Identity, error) {
+	return e.providerConfig(home, record.Value("provider"))
+}
+
+// Room reports whether a stored agent's account has room for its model.
+func (e *Engine) Room(ctx context.Context, home string, record *Object) (bool, error) {
+	return e.quotaFor(ctx, home, record.Value("provider"), ModelOf(record))
+}
+
 // Tick runs one check of the registration at path and returns its status.
 // It records the claim before sending, so a failed turn gets at most one
 // automatic send, across restarts and alongside the old Python workers. An
