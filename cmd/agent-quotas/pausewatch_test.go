@@ -192,6 +192,17 @@ func TestPauseEndsAtATime(t *testing.T) {
 	}
 }
 
+// A new end for a paused agent leaves since when it is paused.
+func TestPauseAgainKeepsItsStart(t *testing.T) {
+	r := newPauseRig(t)
+	first := r.pause(pause.Until{Window: "weekly"})
+	r.now = r.now.Add(time.Hour)
+	at := r.now.Add(2 * time.Hour)
+	if x := r.pause(pause.Until{At: &at}); !x.At.Equal(first.At) || x.Until.Window != "" || !x.Until.At.Equal(at) {
+		t.Fatalf("%+v", x)
+	}
+}
+
 func TestPauseEndsWithoutAPrompt(t *testing.T) {
 	r := newPauseRig(t)
 	r.pause(pause.Until{Window: "weekly"})

@@ -88,6 +88,7 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	}
 	if prev, ok := p.store.Get(x.Agent); ok {
 		x.Stopped = prev.Stopped
+		x.At = prev.At // a new end, not a new pause: its resume prompt says since when
 	}
 	status, _ := snap.String("Status")
 	x.KeepTurn = req.NoStop && status == "running"
