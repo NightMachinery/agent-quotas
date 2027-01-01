@@ -36,6 +36,7 @@ type pauseCheck struct {
 	due   time.Time // when its end was first seen
 	retry paseo.CheckRetry
 	said  string
+	ran   int // rounds in a row that found its turn running
 }
 
 // watch ends pauses until ctx does.
@@ -119,8 +120,11 @@ func (p *pauser) check(ctx context.Context, x pause.Pause, c *pauseCheck, now ti
 		}
 	}
 	due, err := p.due(ctx, x, home, record, now)
-	if err != nil || !due {
+	if err != nil {
 		return "", err
+	}
+	if !due {
+		return "", p.stopAgain(ctx, x, c, home, record)
 	}
 	if c.due.IsZero() {
 		c.due = now
@@ -151,6 +155,33 @@ func (p *pauser) check(ctx context.Context, x pause.Pause, c *pauseCheck, now ti
 		return "", err
 	}
 	return "ended: " + pause.EndResumed, nil
+}
+
+// stopAgain interrupts a paused agent that something other than a person
+// woke, such as a child's finish notice or a schedule: what woke it is in its
+// conversation when it resumes. It acts on the second round in a row that
+// finds a turn running, as a person's message may reach the agent's record a
+// little after its turn starts.
+func (p *pauser) stopAgain(ctx context.Context, x pause.Pause, c *pauseCheck, home string, record *paseo.Object) error {
+	if status, _ := record.String("lastStatus"); status != "running" {
+		c.ran = 0
+		if x.KeepTurn {
+			return p.store.Update(x.Agent, func(q *pause.Pause) { q.KeepTurn = false })
+		}
+		return nil
+	}
+	if c.ran++; x.KeepTurn || c.ran < 2 {
+		return nil
+	}
+	c.ran = 0
+	if err := p.cli.Stop(ctx, x.Agent, home); err != nil {
+		return fmt.Errorf("stopping it again: %w", err)
+	}
+	p.logf("pause %s: something woke it; stopped again", x.Agent)
+	if x.Stopped {
+		return nil
+	}
+	return p.store.Update(x.Agent, func(q *pause.Pause) { q.Stopped = true })
 }
 
 func (p *pauser) drop(x pause.Pause, how string) (string, error) {

@@ -89,6 +89,8 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	if prev, ok := p.store.Get(x.Agent); ok {
 		x.Stopped = prev.Stopped
 	}
+	status, _ := snap.String("Status")
+	x.KeepTurn = req.NoStop && status == "running"
 	if err := p.fillWindow(ctx, &x); err != nil {
 		return x, err
 	}
@@ -96,7 +98,7 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	if err := p.store.Put(x); err != nil {
 		return x, err
 	}
-	if status, _ := snap.String("Status"); status == "running" && !req.NoStop {
+	if status == "running" && !req.NoStop {
 		if err := p.cli.Stop(ctx, x.Agent, x.Home); err != nil {
 			return x, fmt.Errorf("paused, but interrupting its turn failed: %w", err)
 		}

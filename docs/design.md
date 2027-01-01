@@ -999,6 +999,10 @@ them on the user's behalf.
     reserve included, and auto-continue is on for the agent: `resumed`. With
     auto-continue off it stays paused, marked `waiting`, until someone
     resumes it.
+  Until then, an agent that something other than a person woke (a child's
+  finish notice, a schedule) is interrupted again once two checks in a row
+  find its turn running; what woke it is in its conversation when it
+  resumes. A turn left running with `no_stop` may finish first.
   A Codex agent whose login moved to another account since it was paused is
   restarted first (`paseo agent reload`), so that its process loads it.
   A resume prompt that could not be sent is tried again, after 20 s to 10

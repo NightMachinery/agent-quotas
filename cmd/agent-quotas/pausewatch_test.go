@@ -255,3 +255,43 @@ func TestPauseNeedsAWindowTheAccountHas(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A child's finish notice or a schedule is not a person: the pause goes on,
+// and the turn it started is stopped.
+func TestPauseStopsATurnNobodyAskedFor(t *testing.T) {
+	r := newPauseRig(t)
+	r.pause(pause.Until{Window: "weekly"})
+	r.runs(true)
+	if r.after(time.Minute); r.stops != 0 {
+		t.Fatal("stopped at once: a person's message may still show up")
+	}
+	if r.after(time.Minute); r.stops != 1 || r.how() != "paused" {
+		t.Fatal(r.stops, r.how())
+	}
+	r.runs(false)
+	r.after(time.Minute)
+	// A person's message shows up in time.
+	r.runs(true)
+	r.after(time.Minute)
+	r.agent(`,"lastStatus":"running","lastUserMessageAt":"` + r.now.Format(time.RFC3339) + `"`)
+	if r.after(time.Minute); r.stops != 1 || r.how() != pause.EndWoken {
+		t.Fatal(r.stops, r.how())
+	}
+}
+
+func TestPauseLetsAKeptTurnFinish(t *testing.T) {
+	r := newPauseRig(t)
+	r.runs(true)
+	if x := r.pause(pause.Until{Window: "weekly"}); !x.KeepTurn { // no_stop
+		t.Fatalf("%+v", x)
+	}
+	if r.after(time.Minute).after(time.Minute).after(time.Minute); r.stops != 0 {
+		t.Fatal("stopped the turn it was to leave running")
+	}
+	r.runs(false)
+	r.after(time.Minute)
+	r.runs(true)
+	if r.after(time.Minute).after(time.Minute); r.stops != 1 {
+		t.Fatal(r.stops)
+	}
+}

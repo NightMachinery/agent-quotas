@@ -115,8 +115,11 @@ type Pause struct {
 	At      time.Time `json:"at"`
 	Account string    `json:"account,omitempty"` // its seat when paused
 	// Stopped: pausing interrupted a running turn.
-	Stopped bool  `json:"stopped,omitempty"`
-	Until   Until `json:"until"`
+	Stopped bool `json:"stopped,omitempty"`
+	// KeepTurn: the turn that was running when the pause began may finish;
+	// unset once it has.
+	KeepTurn bool  `json:"keep_turn,omitempty"`
+	Until    Until `json:"until"`
 	// Waiting: its account is clear, but auto-continue is off for it, so
 	// it waits for someone to resume it (the reserve's pauses).
 	Waiting bool `json:"waiting,omitempty"`
