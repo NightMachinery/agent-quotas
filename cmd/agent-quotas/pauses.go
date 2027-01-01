@@ -35,6 +35,8 @@ type PauseRequest struct {
 	// NoStop leaves a running turn running (the pause still blocks the
 	// keeper and auto-continue).
 	NoStop bool `json:"no_stop,omitempty"`
+	// onlyRunning pauses nothing when no turn is running (the reserve).
+	onlyRunning bool
 }
 
 // PausesDocument is the answer of GET /v1/pauses.
@@ -55,6 +57,7 @@ type pauser struct {
 	// registration is checked again.
 	changed func(agentID string)
 	quotas  quotaAdapter
+	reserve *reserver // nil: no quota reserve
 	log     *log.Logger
 	now     func() time.Time // nil means time.Now
 	// ending is held while a pause ends, so two ends send one prompt.
@@ -76,6 +79,9 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	}
 	if id, _ := snap.String("Id"); id != "" {
 		x.Agent = id // a prefix names the full id
+	}
+	if status, _ := snap.String("Status"); req.onlyRunning && status != "running" {
+		return x, errNotRunning
 	}
 	if x.Title == "" {
 		x.Title, _ = snap.String("Title")
@@ -102,12 +108,9 @@ func (p *pauser) start(ctx context.Context, req PauseRequest) (pause.Pause, erro
 	return x, nil
 }
 
-// fillWindow notes the account and when its window is due to reset. An
+// fillWindow notes the account and, for a window, when it is due to reset. An
 // unreadable quota is no error: the watcher reads it later.
 func (p *pauser) fillWindow(ctx context.Context, x *pause.Pause) error {
-	if x.Until.Window == "" {
-		return nil
-	}
 	if x.Account == "" {
 		record, err := p.eng.Stored(x.Agent, x.Home)
 		if err != nil {
@@ -117,6 +120,9 @@ func (p *pauser) fillWindow(ctx context.Context, x *pause.Pause) error {
 			x.Account = ""
 			return nil
 		}
+	}
+	if x.Until.Window == "" {
+		return nil
 	}
 	w, found, err := p.window(ctx, x.Account, x.Until.Window)
 	if err != nil {
@@ -152,6 +158,9 @@ func (p *pauser) endBecause(ctx context.Context, agent string, resume bool, beca
 		if err != nil {
 			return x, err
 		}
+		if err := p.reloadMoved(ctx, x); err != nil {
+			return x, err
+		}
 		behavior := ""
 		if p.cfg != nil {
 			behavior = p.cfg.Paseo.SendBehavior
@@ -168,6 +177,33 @@ func (p *pauser) endBecause(ctx context.Context, agent string, resume bool, beca
 	return x, err
 }
 
+// reloadMoved restarts a Codex agent whose login has moved to another account
+// since it was paused, so its process loads that login. One that is running
+// is left alone.
+func (p *pauser) reloadMoved(ctx context.Context, x pause.Pause) error {
+	if provider, _, _ := model.SplitID(x.Account); provider != model.Codex {
+		return nil
+	}
+	record, err := p.eng.Stored(x.Agent, x.Home)
+	if err != nil {
+		return nil
+	}
+	if now, err := p.accountOf(x.Home, record); err != nil || now == x.Account {
+		return nil
+	}
+	live, err := p.cli.Inspect(ctx, x.Agent, x.Home)
+	if err != nil {
+		return fmt.Errorf("inspecting %s: %w", x.Agent, err)
+	}
+	if status, _ := live.String("Status"); status == "running" || status == "initializing" {
+		return nil
+	}
+	if err := p.cli.Reload(ctx, x.Agent, x.Home); err != nil {
+		return fmt.Errorf("restarting it on another account: %w", err)
+	}
+	return nil
+}
+
 // resumeText is what a resumed agent is told: agent-desk's prompt where it
 // is configured, else a line that says what ended.
 func (p *pauser) resumeText(ctx context.Context, x pause.Pause, because string) (string, error) {
@@ -176,6 +212,9 @@ func (p *pauser) resumeText(ctx context.Context, x pause.Pause, because string) 
 		desk = strings.TrimSpace(p.cfg.Paseo.DeskCommand)
 	}
 	if desk == "" {
+		if x.Why == pause.WhyReserve {
+			return fmt.Sprintf("Continue: your last turn was interrupted because your account reached the share of its quota kept for the user (%s). You have room again. Check first what that turn finished, so nothing is done twice.", x.Detail), nil
+		}
 		if because != "" {
 			because = ": " + because
 		}
@@ -186,6 +225,12 @@ func (p *pauser) resumeText(ctx context.Context, x pause.Pause, because string) 
 		run = procx.Exec{}
 	}
 	argv := append(strings.Fields(desk), "prompt", "resume", x.Agent, "--why", x.Why, "--since", x.At.UTC().Format(time.RFC3339))
+	if x.Detail != "" {
+		argv = append(argv, "--detail", x.Detail)
+	}
+	if because != "" {
+		argv = append(argv, "--because", because)
+	}
 	res, err := run.Run(ctx, procx.Cmd{Argv: argv, Timeout: 30 * time.Second})
 	if err != nil {
 		return "", fmt.Errorf("%s prompt resume: %w", argv[0], err)

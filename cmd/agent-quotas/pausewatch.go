@@ -2,8 +2,9 @@ package main
 
 // What ends a pause on its own, checked every minute: its window's reset or
 // its set time (the agent is sent its resume prompt), a person's message in
-// the meantime, or the agent being archived or deleted. The reserve's pauses
-// (until.clear) are not ended here.
+// the meantime, or the agent being archived or deleted. A pause made by the
+// quota reserve (until.clear; reserve.go) ends when the agent's account has
+// room again.
 
 import (
 	"context"
@@ -42,17 +43,23 @@ func (p *pauser) watch(ctx context.Context) {
 	checks := map[string]*pauseCheck{}
 	ticker := time.NewTicker(pauseInterval)
 	defer ticker.Stop()
+	var kick chan struct{}
+	if p.reserve != nil {
+		kick = p.reserve.kick
+	}
 	for {
 		p.round(ctx, checks)
 		select {
 		case <-ctx.Done():
 			return
+		case <-kick:
 		case <-ticker.C:
 		}
 	}
 }
 
 func (p *pauser) round(ctx context.Context, checks map[string]*pauseCheck) {
+	p.reserveRound(ctx)
 	paused, _ := p.store.List()
 	seen := map[string]bool{}
 	for _, x := range paused {
@@ -106,6 +113,11 @@ func (p *pauser) check(ctx context.Context, x pause.Pause, c *pauseCheck, now ti
 	if paseo.ParseTime(record.Value("lastUserMessageAt")) > seconds(x.At) {
 		return p.drop(x, pause.EndWoken)
 	}
+	if x.Until.Clear {
+		if said, clear, err := p.clear(ctx, x, home, record); err != nil || !clear {
+			return said, err
+		}
+	}
 	due, err := p.due(ctx, x, home, record, now)
 	if err != nil || !due {
 		return "", err
@@ -132,6 +144,8 @@ func (p *pauser) check(ctx context.Context, x pause.Pause, c *pauseCheck, now ti
 	because := "its time has come"
 	if x.Until.Window != "" {
 		because = "your account's " + x.Until.Window + " limit has reset"
+	} else if x.Until.Clear {
+		because = "your account has room again"
 	}
 	if _, err := p.endBecause(ctx, x.Agent, true, because); err != nil {
 		return "", err
@@ -151,9 +165,41 @@ func (p *pauser) drop(x pause.Pause, how string) (string, error) {
 	return "ended: " + how, nil
 }
 
+// clear reports whether the account a reserve's pause waits for has room, the
+// reserve included, and auto-continue may resume the agent.
+func (p *pauser) clear(ctx context.Context, x pause.Pause, home string, record *paseo.Object) (string, bool, error) {
+	if !p.reserve.known() {
+		return "", false, nil
+	}
+	room, err := p.eng.Room(ctx, home, record)
+	if err != nil {
+		return "", false, err
+	}
+	if !room {
+		if x.Waiting {
+			err = p.store.Update(x.Agent, func(q *pause.Pause) { q.Waiting = false })
+		}
+		return "", false, err
+	}
+	on, err := p.autoContinues(x.Agent, home)
+	if err != nil {
+		return "", false, err
+	}
+	if !on {
+		const said = "its account has room again; auto-continue is off, so it waits for someone to resume it"
+		if x.Waiting {
+			return said, false, nil
+		}
+		return said, false, p.store.Update(x.Agent, func(q *pause.Pause) { q.Waiting = true })
+	}
+	return "", true, nil
+}
+
 // due reports whether what x waits for has happened.
 func (p *pauser) due(ctx context.Context, x pause.Pause, home string, record *paseo.Object, now time.Time) (bool, error) {
 	switch {
+	case x.Until.Clear:
+		return true, nil // clear has looked
 	case x.Until.At != nil:
 		return !now.Before(*x.Until.At), nil
 	case x.Until.Window == "":

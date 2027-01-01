@@ -223,6 +223,13 @@ func (c CLI) Stop(ctx context.Context, agentID, home string) error {
 	return err
 }
 
+// Reload restarts the agent's process (`paseo agent reload`), which loads the
+// login its provider uses now.
+func (c CLI) Reload(ctx context.Context, agentID, home string) error {
+	_, err := c.run(ctx, home, []string{"agent", "reload", agentID, "--home", home})
+	return err
+}
+
 // SendArgv is the paseo argv (without the binary) of one send.
 func SendArgv(agentID, home, text, behavior string) []string {
 	return []string{"send", agentID, text, "--behavior", behavior, "--home", home, "--no-wait", "--json"}

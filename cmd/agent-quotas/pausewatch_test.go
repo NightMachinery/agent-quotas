@@ -32,8 +32,14 @@ type pauseRig struct {
 	weekly  model.Window
 	verdict bool // the account has room
 	readErr error
+	stopErr error
+	stops   int
+	reloads int
+	fresh   int // accounts read again
 	log     bytes.Buffer
-	checks  map[string]*pauseCheck
+	// provider is the agent's, "" for claude.
+	provider string
+	checks   map[string]*pauseCheck
 	*pauser
 }
 
@@ -45,6 +51,12 @@ func (r *pauseRig) Run(_ context.Context, c procx.Cmd) (procx.Result, error) {
 	case strings.Contains(line, " send "):
 		r.sent = append(r.sent, line)
 		return procx.Result{Stdout: []byte("{}")}, r.sendErr
+	case strings.Contains(line, " agent stop "):
+		r.stops++
+		return procx.Result{}, r.stopErr
+	case strings.Contains(line, " agent reload "):
+		r.reloads++
+		return procx.Result{}, nil
 	}
 	return procx.Result{}, errors.New("unexpected command: " + line)
 }
@@ -55,7 +67,11 @@ func (r *pauseRig) agent(fields string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		r.t.Fatal(err)
 	}
-	body := fmt.Sprintf(`{"id":%q,"provider":"claude","lastStatus":"idle","config":{"model":"claude-opus-5-6"}%s}`, pausedAgent, fields)
+	provider := r.provider
+	if provider == "" {
+		provider = "claude"
+	}
+	body := fmt.Sprintf(`{"id":%q,"provider":%q,"lastStatus":"idle","config":{"model":"claude-opus-5-6"}%s}`, pausedAgent, provider, fields)
 	if err := os.WriteFile(filepath.Join(dir, pausedAgent+".json"), []byte(body), 0o600); err != nil {
 		r.t.Fatal(err)
 	}

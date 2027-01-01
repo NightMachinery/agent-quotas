@@ -1075,6 +1075,29 @@ func (e *Engine) List() ([]string, error) {
 	return rows, nil
 }
 
+// Running is the stored records under home whose turn is running.
+func (e *Engine) Running(home string) []*Object {
+	agents := filepath.Join(home, "agents")
+	m1, _ := filepath.Glob(filepath.Join(agents, "*.json"))
+	m2, _ := filepath.Glob(filepath.Join(agents, "*", "*.json"))
+	paths := append(m1, m2...)
+	sort.Strings(paths)
+	var out []*Object
+	for _, path := range paths {
+		record, err := readObject(path)
+		if err != nil || truthy(record.Value("archivedAt")) || truthy(record.Value("internal")) {
+			continue
+		}
+		if status, _ := record.String("lastStatus"); status != "running" {
+			continue
+		}
+		if id, _ := record.String("id"); id != "" {
+			out = append(out, record)
+		}
+	}
+	return out
+}
+
 // stoppedAgents ports stopped_agents: the local agents whose last turn
 // stopped at a usage limit, registered or not, from the stored records alone.
 func (e *Engine) stoppedAgents(home string) ([]string, error) {

@@ -607,8 +607,12 @@ Acting endpoints:
   though its verdict stays `usable`; native sessions, the keeper and every
   listing ignore holds, since they are the user's own sessions and views.
   A set lapses 5 minutes after it was sent, so a sender that stops releases
-  its holds; an account a new set drops is checked at once. agent-desk
-  sends the accounts past their quota reserve every minute.
+  its holds; an account a new set drops is checked at once. The accounts past
+  their quota reserve (below) are held too, and listed with the others.
+- `PUT /v1/reserve` `{"entries": [{"account": "codex:cis", "window": "weekly", "percent": 20, "until": "RFC 3339"}]}`
+  replaces the quota reserve (see [Quota reserve](#quota-reserve)) → the
+  document `GET /v1/reserve` returns: `entries`, `sent`, and `reached`, the
+  accounts past their reserve with `why` and `until`.
 
 The CLI implements `continue on|off` and hook marking locally,
 so it has the caller's environment (session ids, `TMUX_PANE`). It writes the
@@ -991,14 +995,43 @@ them on the user's behalf.
     that began while the quota could not be read gets its reset time from the
     next reading, and counts as reset when the window read then began after
     it. A `window` the account does not have is refused at the start.
-  - `clear` pauses (the reserve) are not ended here; nothing makes them yet.
+  - `clear` (the reserve): the account the agent is on now has room, its
+    reserve included, and auto-continue is on for the agent: `resumed`. With
+    auto-continue off it stays paused, marked `waiting`, until someone
+    resumes it.
+  A Codex agent whose login moved to another account since it was paused is
+  restarted first (`paseo agent reload`), so that its process loads it.
   A resume prompt that could not be sent is tried again, after 20 s to 10
   minutes, unless the agent's record shows that it arrived.
 - **Resume prompt:** with `paseo.desk_command` set (for example
   `agent-desk`), what `<desk_command> prompt resume <id> --why <why> --since
-  <time>` prints, which names the agent's desk nodes and parent; otherwise
+  <time> [--detail TEXT] [--because TEXT]` prints (the reserve's reason, and
+  what ended the pause when nobody did by hand), which names the agent's desk nodes and parent; otherwise
   `Continue.` with when the pause was set and what ended it. A failing desk
   command sends nothing.
+
+### Quota reserve
+
+The last share of some accounts' quota, kept free for the user's own
+sessions, which do not run through Paseo. The setting is agent-desk's
+(`quota.reserve`); it sends the entries that count on this machine, and this
+daemon acts on them (`cmd/agent-quotas/reserve.go`), once a minute and at once
+when they change:
+
+- **Entries.** `percent` (0 to 50) of an account's `window` is kept, of every
+  window without one, until `until`. `<provider>:all` is every account of a
+  provider. The first entry that matches counts, so the sender lists the most
+  specific first. They are kept in `<state dir>/reserve.json`, so a restart
+  of either program does not release the reserve, and lapse a day after the
+  desk last sent them.
+- **Reached.** An account-wide window used at least 100 minus its share,
+  and not reset since the reading. An account within 5 points of its line is
+  read again every minute, so a busy agent overshoots by little.
+- **Past it,** the account is held, as by `PUT /v1/holds`, and the Paseo
+  agents running on it are interrupted and paused (`why: reserve`, until
+  `clear`). An agent the user paused that something woke is stopped again and
+  keeps the user's pause.
+- **CLI:** `agent-quotas reserve [--json]`.
 
 ## Unused resets
 

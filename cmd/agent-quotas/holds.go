@@ -1,10 +1,9 @@
 package main
 
 // Holds: accounts another tool asks auto-continue to leave alone for now,
-// though agent-quotas reads them as usable. agent-desk's quota reserve
-// (keep the last 10% of an account for the user's own chats) sends the
-// accounts past their reserve here every minute, so auto-continue does not
-// resume a stopped Paseo agent onto one.
+// though agent-quotas reads them as usable. The quota reserve (reserve.go)
+// holds the accounts past it here too; an agent-desk from before it moved
+// into this daemon sends them every minute.
 //
 // A hold affects only the auto-continue engines (Paseo and native): the
 // accounts' verdicts, the keeper's seats and every listing stay as read.
@@ -46,6 +45,9 @@ type holdSet struct {
 	mu      sync.Mutex
 	holds   map[string]Hold
 	expires time.Time
+	// reserve is the accounts past their quota reserve (reserve.go), found
+	// anew every minute by this daemon, so they do not lapse.
+	reserve map[string]Hold
 	now     func() time.Time
 }
 
@@ -59,11 +61,30 @@ func (h *holdSet) held(id string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := h.now()
+	if hold, ok := h.reserve[id]; ok && hold.active(now) {
+		return true
+	}
 	if !now.Before(h.expires) {
 		return false
 	}
 	hold, ok := h.holds[id]
 	return ok && hold.active(now)
+}
+
+// setReserve replaces the accounts past their quota reserve and returns
+// those it lifts.
+func (h *holdSet) setReserve(holds map[string]Hold) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var lifted []string
+	for id := range h.reserve {
+		if _, ok := holds[id]; !ok {
+			lifted = append(lifted, id)
+		}
+	}
+	h.reserve = holds
+	sort.Strings(lifted)
+	return lifted
 }
 
 // replace installs a new set and returns the accounts it lifts.
@@ -96,14 +117,18 @@ func (h *holdSet) list() HoldsDocument {
 	defer h.mu.Unlock()
 	doc := HoldsDocument{SchemaVersion: model.SchemaVersion, Holds: []Hold{}}
 	now := h.now()
-	if !now.Before(h.expires) {
-		return doc
-	}
-	exp := h.expires
-	doc.Expires = &exp
-	for _, x := range h.holds {
+	for _, x := range h.reserve {
 		if x.active(now) {
 			doc.Holds = append(doc.Holds, x)
+		}
+	}
+	if now.Before(h.expires) {
+		exp := h.expires
+		doc.Expires = &exp
+		for id, x := range h.holds {
+			if _, ok := h.reserve[id]; !ok && x.active(now) {
+				doc.Holds = append(doc.Holds, x)
+			}
 		}
 	}
 	sort.Slice(doc.Holds, func(i, j int) bool { return doc.Holds[i].Account < doc.Holds[j].Account })

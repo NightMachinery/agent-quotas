@@ -213,7 +213,25 @@ func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, sr
 	}
 	pe := paseo.New(cfg, pquotas)
 	pe.Paused = pauses.Paused
-	pz := &pauser{cfg: cfg, store: pauses, eng: pe, cli: paseo.CLI{Binary: cfg.Paseo.Binary}, quotas: pquotas, log: logger, changed: func(string) {
+	reserve, err := openReserve(reservePath())
+	if err != nil {
+		return nil, fmt.Errorf("quota reserve: %w", err)
+	}
+	reserve.ids, reserve.holds = d.IDs, holds
+	reserve.snap = func(ctx context.Context, id string, age time.Duration) (model.Snapshot, error) {
+		if age == 0 {
+			return d.Get(ctx, id, false)
+		}
+		return d.MaxAge(ctx, id, age)
+	}
+	lifted := func(id string) {
+		if ps != nil {
+			ps.request(paseoKick{account: id})
+		}
+	}
+	reserve.lifted = lifted
+	reserve.handlers(srv)
+	pz := &pauser{cfg: cfg, store: pauses, reserve: reserve, eng: pe, cli: paseo.CLI{Binary: cfg.Paseo.Binary}, quotas: pquotas, log: logger, changed: func(string) {
 		if ps != nil {
 			ps.request(paseoKick{all: true})
 		}
@@ -224,11 +242,7 @@ func attachEngines(ctx context.Context, cfg *config.Config, d *daemon.Daemon, sr
 	if ns != nil {
 		runs = append(runs, ns.run)
 	}
-	holdHandlers(srv, holds, func(id string) {
-		if ps != nil {
-			ps.request(paseoKick{account: id})
-		}
-	})
+	holdHandlers(srv, holds, lifted)
 	runs = append(runs, attachKeeper(cfg, d, srv, pquotas, pauses, logger, func(path string) {
 		if ps != nil {
 			ps.request(paseoKick{path: path})
