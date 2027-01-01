@@ -977,7 +977,8 @@ them on the user's behalf.
   ended pauses are kept with how they ended (`resumed`, `released`, `woken`,
   `gone`).
 - **API:** `GET /v1/pauses`; `POST /v1/pauses` records the pause, then
-  interrupts a running turn (`paseo agent stop`) unless `no_stop`;
+  interrupts a running turn (`paseo agent stop`) unless `no_stop`; for an
+  agent already paused it changes the end and keeps since when;
   `DELETE /v1/pauses/<id>` ends it, with `?resume=1` sending the resume
   prompt first.
 - **CLI:** `agent-quotas pause AGENT_ID --window weekly|5h | --at TIME`,

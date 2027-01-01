@@ -15,6 +15,9 @@ Why you might want it:
   sessions registered on it get `Continue.`, once per failed turn, through
   Paseo, tmux, kitty or `codex queue`. Nothing per-session sleeps in tmux, so a
   reboot loses nothing: launchd starts the daemon again.
+- **Pauses until a reset.** `agent-quotas pause AGENT_ID --window weekly`
+  interrupts a Paseo agent and leaves it alone until its account's window
+  resets (or until a time); then it is told to carry on.
 - **No shell in the path.** One static Go binary, standard library only,
   reachable only through a 0600 unix socket. Nothing listens on TCP.
 
