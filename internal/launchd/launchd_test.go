@@ -110,6 +110,53 @@ func TestInstallUninstallWithFakeLaunchctl(t *testing.T) {
 	}
 }
 
+// A restart registers the installed job again, as launchd refuses an updated
+// binary under the old registration, and leaves its plist alone.
+func TestRestartRegistersAgain(t *testing.T) {
+	defer func(d time.Duration) { bootstrapRetry = d }(bootstrapRetry)
+	bootstrapRetry = time.Millisecond
+	home := t.TempDir()
+	run := &fakeRun{failBootstraps: 1}
+	if err := Restart(context.Background(), run, home, home); err == nil || len(run.argvs) != 0 {
+		t.Fatalf("a restart of a job that is not installed: %v, calls %v", err, run.argvs)
+	}
+	path := PlistPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restart(context.Background(), run, home, home); err != nil {
+		t.Fatal(err)
+	}
+	last := run.argvs[len(run.argvs)-1]
+	if run.argvs[0][1] != "bootout" || last[1] != "bootstrap" || last[2] != guiDomain() || last[3] != path {
+		t.Errorf("launchctl calls %v", run.argvs)
+	}
+	if text, _ := os.ReadFile(path); string(text) != "mine" {
+		t.Errorf("the plist changed: %s", text)
+	}
+
+	// Nobody logged in: the background job where install made one, else an
+	// error that says what to do.
+	run = &fakeRun{noGUI: true}
+	if err := Restart(context.Background(), run, home, home); err == nil || !strings.Contains(err.Error(), "agent-quotas install") {
+		t.Errorf("without a background job: %v", err)
+	}
+	bg := filepath.Join(home, "background.plist")
+	if err := os.WriteFile(bg, []byte("bg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run = &fakeRun{noGUI: true}
+	if err := Restart(context.Background(), run, home, home); err != nil {
+		t.Fatal(err)
+	}
+	if last := run.argvs[len(run.argvs)-1]; last[2] != userDomain() || last[3] != bg {
+		t.Errorf("launchctl calls %v", run.argvs)
+	}
+}
+
 // With nobody logged in at the screen the job runs in the background domain;
 // the plist of the next login is there all the same.
 func TestInstallWithoutALogin(t *testing.T) {

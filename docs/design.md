@@ -619,7 +619,10 @@ so it has the caller's environment (session ids, `TMUX_PANE`). It writes the
 registration files and then asks the daemon to check. Paseo also accepts
 explicit agent IDs through `POST /v1/agents/{id}/auto-continue`. A daemon that is
 down finds the registrations when it starts. There is no config-reload
-endpoint: after editing the config, `agent-quotas restart` (launchd kickstart).
+endpoint: after editing the config, `agent-quotas restart`. It registers
+the launchd job again rather than using `launchctl kickstart`: launchd keeps the
+signature of the binary it registered and refuses an updated one (exit 78,
+"spawn scheduled").
 
 Errors are `{"error": "...", "code": "..."}` with a 4xx/5xx status.
 

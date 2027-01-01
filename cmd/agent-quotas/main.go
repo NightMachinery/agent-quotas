@@ -67,7 +67,7 @@ func init() {
 		{"hook", "agent hook entry point: hook claude|agy [PANE] < payload", cmdHook},
 		{"install", "install and start the launchd agent: install [--print]", cmdInstall},
 		{"uninstall", "stop and remove the launchd agent", cmdUninstall},
-		{"restart", "restart the launchd agent (after a config change)", cmdRestart},
+		{"restart", "restart the launchd agent (after a config change or an update)", cmdRestart},
 		{"config", "config path|show|init [--force]", cmdConfig},
 		{"version", "print the version", func(context.Context, []string) int { fmt.Println(version); return 0 }},
 	}
@@ -353,8 +353,7 @@ func cmdUninstall(ctx context.Context, args []string) int {
 }
 
 func cmdRestart(ctx context.Context, args []string) int {
-	target := fmt.Sprintf("gui/%d/%s", os.Getuid(), launchd.Label)
-	if _, err := (procx.Exec{}).Run(ctx, procx.Cmd{Argv: []string{"launchctl", "kickstart", "-k", target}, Timeout: 30 * time.Second}); err != nil {
+	if err := launchd.Restart(ctx, procx.Exec{}, config.Home(), config.StateDir()); err != nil {
 		fmt.Fprintf(os.Stderr, "agent-quotas: restart: %v\n", err)
 		return exitFail
 	}

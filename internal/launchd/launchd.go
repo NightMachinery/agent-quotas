@@ -4,6 +4,7 @@ package launchd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -190,6 +191,42 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return "", err
 	}
+	return path, register(ctx, run, path, func() (string, error) {
+		spec.Background, spec.Label = true, backgroundLabel
+		load := backgroundPlist(spec)
+		text, err := Render(spec)
+		if err != nil {
+			return "", err
+		}
+		return load, os.WriteFile(load, []byte(text), 0o600)
+	})
+}
+
+// Restart runs the installed job anew. It registers the job again instead of
+// "launchctl kickstart": launchd keeps the signature of the binary it
+// registered, and after an update it refuses to start the new one (exit 78,
+// "spawn scheduled") until the job is registered again.
+func Restart(ctx context.Context, run procx.Runner, home, stateDir string) error {
+	path := PlistPath(home)
+	if _, err := os.Stat(path); err != nil {
+		if os.IsNotExist(err) {
+			return errors.New("not installed; run agent-quotas install")
+		}
+		return err
+	}
+	return register(ctx, run, path, func() (string, error) {
+		load := backgroundPlist(Spec{LogPath: filepath.Join(stateDir, "daemon.log")})
+		if _, err := os.Stat(load); err != nil {
+			return "", errors.New("nobody is logged in at the screen; run agent-quotas install")
+		}
+		return load, nil
+	})
+}
+
+// register stops the job and loads it from the plist at path. With nobody
+// logged in at the screen it loads the plist that background names instead,
+// into the background domain.
+func register(ctx context.Context, run procx.Runner, path string, background func() (string, error)) error {
 	domain, load := guiDomain(), path
 	for _, job := range jobs() {
 		_, _ = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootout", job}, Timeout: 20 * time.Second})
@@ -197,29 +234,27 @@ func Install(ctx context.Context, run procx.Runner, spec Spec, home string) (str
 	// bootout returns before launchd has let go of the job, and a bootstrap
 	// then fails ("Bootstrap failed: 5: Input/output error"), leaving the
 	// daemon unloaded. Retry for a while.
+	var err error
 	for try := 0; try < 6; try++ {
 		if try > 0 {
 			select {
 			case <-ctx.Done():
-				return path, ctx.Err()
+				return ctx.Err()
 			case <-time.After(bootstrapRetry):
 			}
 		}
 		if _, err = run.Run(ctx, procx.Cmd{Argv: []string{"launchctl", "bootstrap", domain, load}, Timeout: 20 * time.Second}); err == nil {
-			return path, nil
+			return nil
 		}
 		if noLogin(err) && domain == guiDomain() {
-			spec.Background, spec.Label = true, backgroundLabel
-			domain, load = userDomain(), backgroundPlist(spec)
-			if text, err = Render(spec); err != nil {
-				return path, err
+			bg, bgErr := background()
+			if bgErr != nil {
+				return bgErr
 			}
-			if err = os.WriteFile(load, []byte(text), 0o600); err != nil {
-				return path, err
-			}
+			domain, load = userDomain(), bg
 		}
 	}
-	return path, err
+	return err
 }
 
 // bootstrapRetry is the wait between bootstrap attempts (tests shorten it).
